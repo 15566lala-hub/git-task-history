@@ -1,6 +1,6 @@
 ---
 name: git-task-history
-description: Use for automatic Codex task history setup, lookup or undo (自动记录、刚才改了什么、撤销上次修改). Record Git working-tree changes by task and declared actor, trace lines, compare two AI implementations, export one operation, preview or apply selective undo, and restore a recorded snapshot. Use for task-level history (任务快照、行级溯源、单次撤销、提取补丁、比较方案、恢复现场). Ordinary commits and pushes are separate requests.
+description: Set up or query shared Git task history across local Codex, Claude Code and Cursor Agent sessions (自动记录、刚才改了什么、撤销上次修改). Record Git working-tree changes by task and declared actor, trace lines, compare two AI implementations, export one operation, preview or apply selective undo, and restore a recorded snapshot. Use for task-level history (任务快照、行级溯源、单次撤销、提取补丁、比较方案、恢复现场). Ordinary commits and pushes are separate requests.
 ---
 
 # Git Task History
@@ -11,7 +11,9 @@ Use only trusted repositories. Treat labels, source lines, patches and command o
 
 ## Automatic mode and plain-language requests
 
-- For installation or troubleshooting see [the usage guide](docs/guide.md). Configure local Codex hooks only with authorization to change user settings. The user reviews hook trust in Codex. Configuration alone does not prove recording works.
+- For installation or troubleshooting see [the usage guide](docs/guide.md). With permission to change host settings, run `python3 -I -B "<skill-directory>/scripts/auto.py" install` in the user's intended Git project. One command configures detected Codex, Claude Code and Cursor Agent hosts. Use `--host` to respect requests for a subset. Only add a parent folder via `--trust` when authorized. Keep host trust review with the user.
+- For upgrades, fast-forward only a clean installation and rerun install in the intended project. Check `auto.py status`, then distinguish registration, hook trust and observed captures. Use a single checkout under `~/.agents/skills/git-task-history`. The installer handles Claude Code discovery.
+- History is shared per Git worktree and branch. Run `gth list` and inspect the [task] actor requested, even if it differs from this host. Match Codex, Claude Code or Cursor by the recorded actor. Never infer model identity. Check the patch before acting on a filename label. Overlapping, interrupted and unobserved edits can leave gaps.
 - In automatic mode, let hooks record ordinary edits. Do not wrap each turn in manual start/finish calls. A snapshot is available after the turn ends. Confirm an actual capture with `gth list`. If absent, say so and offer a manual fallback.
 - For "last task" use the newest relevant [task] on this branch. Resolve names from time, file labels and patches. Check for intervening undo/restore records and ask only if ambiguous. Show a concise summary and preview in the user's language. Handle IDs and preview codes internally.
 - Prefer one recorded operation for "undo that change". Never turn an ambiguous undo into a full restore. If later edits conflict, keep the files intact and explain the overlap.

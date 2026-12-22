@@ -2,37 +2,38 @@
 
 **简体中文 · [English](README.md)**
 
-**照常让 Codex 写代码，想撤销时直接说。** 每轮有改动的对话会在本地留下任务记录，无需每次调用 Skill。
+**一次安装，Codex、Claude Code 和 Cursor Agent 共用一份本地修改记录。** 在同一个 Git 工作树和分支上，换工具也能查历史、导出补丁或撤销某次修改。
 
-## 安装一次
+## 先安装一次
 
-在 macOS 或 Linux 上使用本地 Codex，需要 Git 2.43+ 和 Python 3.11+。可以直接对 Codex 这样说。
+在你信任的 Git 项目里打开任一工具，发送这句话。
 
-> 请从 https://github.com/15566lala-hub/git-task-history 安装这个 Skill，并用它的 `scripts/auto.py install` 为受信任的 Git 项目开启自动记录。如果已安装，先更新。
+> 请把 https://github.com/15566lala-hub/git-task-history 安装到 ~/.agents/skills/git-task-history，已有版本先快进更新。在当前项目运行它的 scripts/auto.py install，为检测到的三款工具开启自动记录，并检查配置。
+
+按工具提示审核 Hooks，然后开启新会话。需要 macOS 或 Linux、Python 3.11+、Git 2.43+ 和仓库读取权限。
 
 <details>
-<summary>也可以自己在终端安装</summary>
+<summary>也可以在项目目录用终端安装</summary>
 
 ```sh
-git clone https://github.com/15566lala-hub/git-task-history.git "$HOME/.agents/skills/git-task-history" &&
-python3 "$HOME/.agents/skills/git-task-history/scripts/auto.py" install
+skill="$HOME/.agents/skills/git-task-history"
+mkdir -p "$HOME/.agents/skills" &&
+git clone https://github.com/15566lala-hub/git-task-history.git "$skill" &&
+python3 -I -B "$skill/scripts/auto.py" install
 ```
+
+[升级旧版、一次启用多个项目或只设置某个工具](docs/guide.zh-CN.md)
 
 </details>
 
-打开 Codex **设置 → Hooks**（终端版输入 `/hooks`），审核并信任三条 Git Task History 命令。然后在受信任的 Git 项目里开启新会话。
+## 以后照常写代码
 
-## 以后直接说
+1. 在 Claude Code 里说「把重试次数改成三次」。
+2. 等这一轮结束，再让 Cursor Agent「修改错误提示文案」。
+3. 在 Codex 里说「预览撤销 Claude Code 调整重试次数的那次修改，保留 Cursor 的文案，等我确认」。
 
-> 把重试次数改成三次。
+无需每次点名 Skill。还可以问「这行代码是哪次改的？」或「把刚才的修改单独导出成补丁」。
 
-完成后，可以继续用下面这些说法。
+本地会话有文件变化才生成记录。检测到多个工具同时修改同一个工作树时会跳过自动归因。撤销遇到冲突会停止。
 
-- “刚才改了哪些文件？”
-- “这行代码是哪次任务改的？”
-- “只撤销调整重试次数那次，保留我后来改的文案。先给我看差异。”
-- “把那次修改单独导出成补丁。”
-
-撤销和恢复默认先预览。没有改动的对话不会生成任务。请避免在同一轮里同时手改代码。
-
-[已安装旧版、查看记录、停用自动记录或使用其他 AI 工具 →](docs/guide.zh-CN.md)
+[查看记录、使用范围、故障排查与卸载 →](docs/guide.zh-CN.md)

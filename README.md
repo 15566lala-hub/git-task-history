@@ -2,37 +2,38 @@
 
 **[简体中文](README.zh-CN.md) · English**
 
-**Ask Codex to edit code as usual. Ask to undo a particular change later.** Local task history records turns with edits automatically.
+**One install, one local history for Codex, Claude Code and Cursor Agent.** Switch tools on the same Git worktree and branch to inspect edits, export a patch or undo an earlier task.
 
 ## Set up once
 
-Use local Codex on macOS or Linux with Git 2.43+ and Python 3.11+. Ask Codex to install it for you.
+Open a trusted Git project in any supported agent and send this request.
 
-> Install the Skill from https://github.com/15566lala-hub/git-task-history and enable automatic recording for trusted Git projects using its `scripts/auto.py install`. Update it first if already installed.
+> Install https://github.com/15566lala-hub/git-task-history in ~/.agents/skills/git-task-history. If already installed, update it by fast-forward only. From this project, run its scripts/auto.py install for all detected hosts and check the configuration.
+
+Review any hook prompts and start new sessions. Requires macOS or Linux, Python 3.11+, Git 2.43+ and read access to this repository.
 
 <details>
-<summary>Or install from the terminal</summary>
+<summary>Or install from a terminal in your project</summary>
 
 ```sh
-git clone https://github.com/15566lala-hub/git-task-history.git "$HOME/.agents/skills/git-task-history" &&
-python3 "$HOME/.agents/skills/git-task-history/scripts/auto.py" install
+skill="$HOME/.agents/skills/git-task-history"
+mkdir -p "$HOME/.agents/skills" &&
+git clone https://github.com/15566lala-hub/git-task-history.git "$skill" &&
+python3 -I -B "$skill/scripts/auto.py" install
 ```
+
+[Upgrade, enable multiple projects or configure a single host](docs/guide.md)
 
 </details>
 
-In Codex, open **Settings → Hooks** (or `/hooks` in the CLI). Review and trust the three Git Task History commands. Start a new local session in a trusted Git project.
+## Work as usual
 
-## Talk to Codex
+1. Ask Claude Code to “Change the retry limit to three.”
+2. After that turn finishes, ask Cursor Agent to “Improve the error message.”
+3. In Codex, ask “Preview undoing Claude Code’s retry change. Keep Cursor’s wording and wait for my confirmation.”
 
-> Change the retry limit to three.
+You can also ask “Which task touched this line?” or “Export the last edit as a patch.” No need to invoke the Skill before each change.
 
-Then try any of these requests.
+Only local turns with file changes produce records. Detected overlapping edits in one worktree skip automatic attribution. Undo stops on a merge conflict.
 
-- “Which files changed in the last task?”
-- “Which task changed this line?”
-- “Undo the retry change and keep my later copy edits. Show me the diff first.”
-- “Export just that change as a patch.”
-
-Undo and restore show a preview first. Turns without changes leave no task. Avoid editing files manually while Codex is working.
-
-[Update an existing install, inspect captures, disable hooks or use another agent →](docs/guide.md)
+[Check captures, troubleshoot or uninstall →](docs/guide.md)

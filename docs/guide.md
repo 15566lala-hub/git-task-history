@@ -1,35 +1,47 @@
-# Usage guide
+# Git Task History v0.2 guide
 
 [Home](../README.md) · [简体中文](guide.zh-CN.md)
 
-## Automatic capture
+## Upgrade and verify
 
-Use a local Codex session with command hooks, macOS or Linux, Git 2.43+ and Python 3.11+. A private repository requires GitHub read access. For an older installation, run `git pull --ff-only` in its folder before installing hooks.
-
-```sh
-python3 "$HOME/.agents/skills/git-task-history/scripts/auto.py" install
-```
-
-Review and trust all three hooks in Settings → Hooks or CLI `/hooks` on first use and after hook command changes. Open a new local session. To troubleshoot, check the configuration and then list actual captures from the target repository.
+Run from the root of the project you want to record. Existing snapshots stay in place.
 
 ```sh
-python3 "$HOME/.agents/skills/git-task-history/scripts/auto.py" status
-python3 "$HOME/.agents/skills/git-task-history/scripts/history.py" list
+skill="$HOME/.agents/skills/git-task-history"
+git -C "$skill" pull --ff-only &&
+python3 -I -B "$skill/scripts/auto.py" install
 ```
 
-To disable automatic capture, run this command and start a new session. Existing snapshots remain available.
+The installer detects tools by their config directories or executables, merges user hooks and links the shared Skill into Claude Code’s personal skills directory. Resolve any conflicting skill, malformed JSON or symlinked config before retrying.
 
 ```sh
-python3 "$HOME/.agents/skills/git-task-history/scripts/auto.py" uninstall
+auto_history() { python3 -I -B "$HOME/.agents/skills/git-task-history/scripts/auto.py" "$@"; }
+auto_history status
 ```
 
-### What gets recorded
+`configured` checks registration only. Review host trust prompts and start new local sessions. Ask one agent to edit one tracked line, wait for that turn to finish, then ask another agent to list recent Git Task History tasks. Alternatively use `gth list` below to check the actor and timestamp.
 
-- Open the Git project directly. Both the session directory and repository root must be trusted in the Codex user configuration, including inherited trust. A shell command that changes directory to another project can be missed.
-- The first shell or patch call in a turn captures a baseline. On completion, a changed tree produces one task named after the changed files. Unchanged turns leave no task. Interruptions are captured on a best-effort basis. Crashes and timeouts can miss a turn.
-- Capture includes tracked working files and eligible newly created, non-ignored source and documentation files up to 1 MiB. The helper filters extensions, directories and names. Use manual recording for existing untracked files. Filename checks cannot identify secrets inside files.
-- Overlapping capture windows in one worktree, a branch or HEAD change, or a manual history update can skip automatic attribution. Manual tasks take priority. Edits between turns are unattributed. Edits by a human during the same turn cannot be distinguished.
-- There is no background watcher. To name an operation, include specific new paths or use another Skill host, use the manual mode below with Python 3.9+.
+| Goal | After defining the shortcut above |
+| --- | --- |
+| Add a trusted parent folder and its projects | `auto_history install --trust "$HOME/Developer"` |
+| Configure only Claude Code | `auto_history install --host claude --trust "$PWD"` |
+| Disable only Cursor capture | `auto_history uninstall --host cursor` |
+| Remove all automatic hooks | `auto_history uninstall` |
+
+Repeat `--host` with `codex`, `claude` or `cursor` as needed. Without `--trust`, installation adds the current Git project by default. Trusted paths are additive. To narrow a host’s scope, uninstall its hooks and install them again for the desired folders. Restart sessions after removal. History remains available. To remove the Skill itself, uninstall hooks before removing the Skill folder.
+
+## Capture by host
+
+| Local host | User configuration | Capture window |
+| --- | --- | --- |
+| [Codex](https://developers.openai.com/codex/hooks/) | `~/.codex/hooks.json` | First shell or patch call until stop or interruption. Review in Settings → Hooks or CLI `/hooks`. |
+| [Claude Code](https://code.claude.com/docs/en/hooks) | `~/.claude/settings.json` | First write, edit or shell call until stop, failure or interruption. Falls back to session matching when the prompt ID is absent. |
+| [Cursor Agent](https://cursor.com/docs/agent/hooks) | `~/.cursor/hooks.json` | Prompt submission to agent stop in a single-root workspace. Tab completions are outside this integration. |
+
+- Custom `CODEX_HOME` and `CLAUDE_CONFIG_DIR` are respected. The shared folder policy and pending windows live under `~/.local/state/git-task-history`. Explicit Codex trust denials take precedence. Use local sessions with command hooks in trusted projects. Cloud agents are outside this setup.
+- Open the target directly. Both the current directory and the Git root must be in scope. For missing records, check branch, worktree, hook trust, supported events and trusted paths. Unobserved tools, branch changes, commits during capture, host crashes and timeouts can miss edits.
+- Each turn gets a filename label. Capture includes tracked working files and eligible new non-ignored source and documentation files up to 1 MiB each. Name filters cannot detect secrets inside files. Use manual mode for existing untracked files.
+- Detected overlapping sessions, manual tasks and competing history updates can skip capture. Abandoned windows expire after 12 hours. Avoid simultaneous manual edits. The recorder cannot distinguish unobserved writers within one turn.
 
 ## Run it yourself
 

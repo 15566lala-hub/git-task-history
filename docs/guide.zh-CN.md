@@ -1,35 +1,47 @@
-# 使用指南
+# Git Task History v0.2 使用指南
 
 [返回首页](../README.zh-CN.md) · [English](guide.md)
 
-## 自动记录
+## 升级与验证
 
-仅适用于提供本地命令 Hooks 的 Codex 会话。使用 macOS 或 Linux、Git 2.43+、Python 3.11+。私有仓库需要 GitHub 读取权限。已安装旧版时，在安装目录运行 `git pull --ff-only` 后执行安装命令。
-
-```sh
-python3 "$HOME/.agents/skills/git-task-history/scripts/auto.py" install
-```
-
-首次安装或 Hook 命令变化后，在桌面端的「设置 → Hooks」或 CLI 的 `/hooks` 审核并信任三条命令，重新打开本地会话。若没有生效，先确认是本地会话，再检查以下两项。
+在需要记录的项目根目录执行。已安装旧版的用户可以保留原有记录。
 
 ```sh
-python3 "$HOME/.agents/skills/git-task-history/scripts/auto.py" status
-python3 "$HOME/.agents/skills/git-task-history/scripts/history.py" list
+skill="$HOME/.agents/skills/git-task-history"
+git -C "$skill" pull --ff-only &&
+python3 -I -B "$skill/scripts/auto.py" install
 ```
 
-第一条检查配置，第二条在目标仓库查看真实记录。想停用时执行以下命令并开启新会话。已有快照会保留。
+安装器根据配置目录或命令检测工具，合并用户级 Hooks。Claude Code 还会获得指向同一份 Skill 的个人目录链接。遇到已有的其他同名 Skill、异常 JSON 或符号链接配置，先处理提示再重试。
 
 ```sh
-python3 "$HOME/.agents/skills/git-task-history/scripts/auto.py" uninstall
+auto_history() { python3 -I -B "$HOME/.agents/skills/git-task-history/scripts/auto.py" "$@"; }
+auto_history status
 ```
 
-### 哪些改动会被记录
+`configured` 只表示配置匹配。审核各工具的信任提示，重新启动本地会话。让一个工具改一行已跟踪的代码，等这一轮结束，再到另一工具里问「列出最近的 Git Task History 任务」。也可以运行文末的 `gth list` 核对执行者和时间。
 
-- 在项目目录直接打开 Git 仓库。会话当前目录及仓库根目录都需要在 Codex 用户配置中受信任，子目录可继承上级设置。在父目录的会话中用命令切换到其他仓库，无法保证记录。
-- 每轮首次运行命令或应用补丁前取基线，结束时按变化的文件名生成一个任务。没有文件变化的轮次不进入列表。中断时会尝试保存部分结果，强制退出或 Hook 超时可能没有记录。
-- 捕获已跟踪文件的工作区内容，以及本轮新建、未被忽略的常见源码和文档文件。新文件须符合脚本中的后缀、目录和名称筛选，且不超过 1 MiB。原来就存在的未跟踪文件需要手动记录。敏感名称筛选无法判断文件内容。
-- 同一工作树有重叠的记录窗口，或期间切换分支、变更 HEAD、发生手动记录时，会跳过自动归因。进行中的手动记录优先。两次操作之间的人工编辑显示为未知。同一轮内同时发生的人工修改无法自动分辨。
-- 只记录本地任务，不会在后台持续监听。自动记录不需要在提示中提供任务名。要指定名称、精确选择新文件或使用其他支持 Skill 的工具，可以按下文手动记录。手动工具支持 Python 3.9+。
+| 目标 | 在定义以上快捷命令后运行 |
+| --- | --- |
+| 添加开发目录及其下所有可信项目 | `auto_history install --trust "$HOME/Developer"` |
+| 只配置 Claude Code | `auto_history install --host claude --trust "$PWD"` |
+| 只停用 Cursor 自动记录 | `auto_history uninstall --host cursor` |
+| 移除所有自动记录 Hooks | `auto_history uninstall` |
+
+`--host` 支持 `codex`、`claude`、`cursor`，可重复。未指定 `--trust` 时安装器默认添加当前 Git 项目。传入目录会追加授权，缩小范围时先卸载对应工具的 Hooks，再按新范围安装。卸载后重启会话，历史仍保留。若要完全移除，请先停用 Hooks，再移除 Skill 文件夹。
+
+## 各工具如何记录
+
+| 本地工具 | 用户配置 | 一次记录的范围 |
+| --- | --- | --- |
+| [Codex](https://developers.openai.com/codex/hooks/) | `~/.codex/hooks.json` | 首次命令或补丁至结束或中断。请在设置的 Hooks 或 CLI 的 `/hooks` 审核。 |
+| [Claude Code](https://code.claude.com/docs/en/hooks) | `~/.claude/settings.json` | 首次写入、编辑或命令至结束、失败或中断。缺少提示 ID 时按会话匹配。 |
+| [Cursor Agent](https://cursor.com/docs/agent/hooks) | `~/.cursor/hooks.json` | 单根工作区中提交提示至 Agent 停止。Tab 补全不单独记录。 |
+
+- 支持自定义 `CODEX_HOME` 和 `CLAUDE_CONFIG_DIR`。授权目录与等待中的轮次保存在 `~/.local/state/git-task-history`。Codex 明确拒绝信任的项目会被跳过。仅在已授权的项目中使用本地命令 Hooks，不覆盖云端代理。
+- 在本地直接打开目标项目。当前工作目录和 Git 根目录都必须在授权范围内。若记录缺失，请检查当前分支、工作树、Hook 信任状态、是否启用相关事件以及项目范围。仅用未监听的工具编辑、切换分支、轮次内提交、异常退出或 Hook 超时都可能漏记。
+- 每轮按变动的文件名生成标签。默认记录已跟踪文件，以及本轮新建、未忽略且符合类型和名称筛选的常见源码或文档文件，每个新文件最多 1 MiB。名称筛选无法识别文件内的敏感内容。需要处理已有未跟踪文件时请用手动模式。
+- 同一工作树的重叠会话、手动记录和历史变更可能使自动归因跳过该轮。未结束的窗口在 12 小时后过期。请避免在 AI 操作期间手动编辑，工具无法准确分辨同一轮中未被观察到的其他写入者。
 
 ## 在终端使用
 
