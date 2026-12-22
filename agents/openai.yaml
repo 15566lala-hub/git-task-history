@@ -1,0 +1,4 @@
+interface:
+  display_name: "Git Task History"
+  short_description: "Trace, compare and undo individual coding tasks"
+  default_prompt: "Use $git-task-history to show recorded tasks and preview undoing one change while keeping later edits."
