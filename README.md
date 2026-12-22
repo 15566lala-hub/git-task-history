@@ -1,4 +1,4 @@
-# Git Task History
+# Git Task History · v0.3
 
 **[简体中文](README.zh-CN.md) · English**
 
@@ -32,7 +32,19 @@ python3 -I -B "$skill/scripts/auto.py" install
 2. After that turn finishes, ask Cursor Agent to “Improve the error message.”
 3. In Codex, ask “Preview undoing Claude Code’s retry change. Keep Cursor’s wording and wait for my confirmation.”
 
-You can also ask “Which task touched this line?” or “Export the last edit as a patch.” No need to invoke the Skill before each change.
+## Find or undo a change
+
+Ask in the agent you are already using. No need to invoke the Skill before each edit.
+
+| Goal | Example request |
+| --- | --- |
+| Timeline | Show today's tasks with files, functions and line counts. |
+| Search | Which Claude task removed `retryLimit` in `src/login.ts` yesterday? |
+| Selective undo | Preview undoing just `src/login.ts` and `src/retry.ts` from that task. Keep my later edits. |
+| Label | Name that task “Login retries” and add a note about the timeout. |
+| Diagnose | Check which tools have captured tasks here and explain the last skipped event. |
+
+Review the selected files and diff before confirming. To investigate a gap, check the last successful capture for the project. A configured hook still needs approval in its host.
 
 Only local turns with file changes produce records. Detected overlapping edits in one worktree skip automatic attribution. Undo stops on a merge conflict.
 

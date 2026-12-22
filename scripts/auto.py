@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Git Task History v0.2. Local hooks for macOS and Linux, Python 3.11+."""
+"""Git Task History v0.3.0. Local hooks for macOS and Linux, Python 3.11+."""
 import argparse
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -11,7 +12,8 @@ HERE = Path(__file__).resolve()
 sys.path.insert(0, str(HERE.parent))
 from history import Stop, line, require
 from hosts import ACTORS, CLAUDE, EVENTS, FILES, HOME, LEGACY, MARK, entry, normalize
-from recorder import POLICY, atomic, record
+from recorder import POLICY, STATE, TTL, atomic, health_path, permitted, read_json, record
+from history import digest
 
 SKILL = HERE.parent.parent
 CLAUDE_LINK = CLAUDE / "skills" / "git-task-history"
@@ -86,7 +88,8 @@ def selected(options, policy):
     if options.mode != "install":
         return list(FILES)
     hosts = [host for host, path in FILES.items()
-             if host in policy or path.parent.is_dir() or shutil.which(host)]
+             if host in policy or path.parent.is_dir() or shutil.which(host)
+             or (host == "cursor" and shutil.which("cursor-agent"))]
     require(hosts, "No hosts detected. Use --host codex, --host claude or --host cursor.")
     return hosts
 
@@ -122,7 +125,70 @@ def roots(options):
     return sorted(result)
 
 
+def configured(host, config, policy):
+    return (host in policy and (host != "cursor" or config.get("version") == 1) and
+            all(entry(host, name, HERE) in config.get("hooks", {}).get(name, [])
+                for name in EVENTS[host]))
+
+
+HINTS = {
+    "head-changed": "HEAD moved during capture. Finish before committing.",
+    "branch-changed": "Branch changed. Finish before switching branches.",
+    "history-changed": "History moved during capture. Check manual operations.",
+    "manual-active": "Finish or cancel the manual task.",
+    "overlap": "Overlapping turns. Retry in separate worktrees.",
+    "no-start": "Unmatched stop. Check start hooks or a duplicate stop.",
+    "no-baseline": "Existing untracked file. Use manual --include.",
+    "timeout": "Recording window expired.",
+    "started-after-timeout": "Previous recording window expired.",
+    "turn-mismatch": "Stop belongs to another turn.",
+    "record-error": "Check Git status, conflicts, permissions and workspace support.",
+    "no-eligible-change": "No eligible file changes. Check ignored or excluded files.",
+}
+
+
+def stamp(value):
+    return datetime.fromtimestamp(value).astimezone().isoformat(timespec="seconds") if value else "never"
+
+
+def doctor(options):
+    root = Path(line("rev-parse", "--show-toplevel")).resolve()
+    policy = parse(current(POLICY))
+    print("Git Task History v0.3.0 |", root)
+    print("Configuration and observed events only. Verify hook approval in each client.")
+    pending = read_json(STATE / (digest(str(root)) + ".json"))
+    if pending:
+        age = datetime.now().timestamp() - pending["time"]
+        print("Pending window:", "expired" if age > TTL else "overlap" if pending.get("mixed") else "active")
+    for host in selected(options, policy):
+        try:
+            config = parse(current(FILES[host]))
+            ok = configured(host, config, policy)
+            scope = host in policy and permitted(host, root, policy.get(host, []))
+            info = read_json(health_path(root, host))
+            print(ACTORS[host] + ":", "configured" if ok else "missing or different",
+                  "|", "in scope" if scope else "out of scope or explicitly untrusted")
+            print("  Last event", stamp(info.get("event")), info.get("result", "unobserved"))
+            print("  Last capture", stamp(info.get("capture")))
+            if info.get("reason"):
+                reason = info["reason"]
+                print("  Last skip", stamp(info["skip"]), reason, HINTS.get(reason, ""))
+            if info.get("result") == "no-eligible-change":
+                print(" ", HINTS["no-eligible-change"])
+            if not ok:
+                print("  Review the host config and rerun install if authorized.")
+            elif not scope:
+                print("  Check project scope and trust settings.")
+            elif not info.get("capture"):
+                print("  Verify trust and complete one tracked edit in a new session.")
+        except (Stop, OSError, ValueError, AttributeError, TypeError, KeyError):
+            print(ACTORS[host] + ": unreadable configuration or diagnostics. Check files and permissions.")
+
+
 def setup(options):
+    if options.mode == "doctor":
+        doctor(options)
+        return
     policy_raw = current(POLICY)
     policy = parse(policy_raw)
     hosts = selected(options, policy)
@@ -143,10 +209,7 @@ def setup(options):
         raw = current(path)
         config = parse(raw)
         if options.mode == "status":
-            configured = host in policy and all(
-                entry(host, name, HERE) in config.get("hooks", {}).get(name, [])
-                for name in EVENTS[host])
-            state = "configured" if configured else "missing or different"
+            state = "configured" if configured(host, config, policy) else "missing or different"
             print(f"{ACTORS[host]}: {state}", *policy.get(host, []))
             continue
         configure(config, host, install)
@@ -208,7 +271,7 @@ if __name__ == "__main__":
         dispatch(sys.argv[2])
     else:
         parser = argparse.ArgumentParser(description=__doc__)
-        parser.add_argument("mode", choices=["install", "status", "uninstall"])
+        parser.add_argument("mode", choices=["install", "status", "doctor", "uninstall"])
         parser.add_argument("--host", action="append", choices=FILES, help="Repeat to select hosts")
         parser.add_argument("--trust", action="append", metavar="DIR", help="Add a trusted source folder")
         try:

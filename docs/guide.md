@@ -1,4 +1,4 @@
-# Git Task History v0.2 guide
+# Git Task History v0.3 guide
 
 [Home](../README.md) · [简体中文](guide.zh-CN.md)
 
@@ -80,3 +80,25 @@ Review the diff. Repeat the same command with the code printed by the preview, f
 - History is local to the worktree and branch in `refs/worktree/task-history/`. Finish before committing or switching branches. Snapshots retain file contents in Git's object store. Removing the Skill leaves the history in place.
 - Attribution uses the declared actor for all captured edits in a window. It cannot distinguish concurrent writers or reconstruct unrecorded authors. Use one writer at a time. Unrecorded lines show `unknown`. Undo and restore appear as their own changes.
 - Use a regular checkout. Sparse checkouts, submodules and unresolved merges are unsupported.
+
+## Timeline, search and file selection
+
+Define both shortcuts above. Substitute actual IDs, paths and preview codes. Run the apply command only after reviewing the preview.
+
+```sh
+gth timeline --limit 10
+gth search --actor Claude --path login --removed retryLimit
+gth search --function retry --since 2026-01-01 --until 2026-01-31 --json
+gth search --added 'retry = 3'
+gth search --code timeout --text login
+gth annotate TASK_ID --title "Login retries" --note "Review timeout"
+gth undo TASK_ID --path src/login.ts --path src/retry.ts
+gth undo TASK_ID --path src/login.ts --path src/retry.ts --apply PREVIEW_CODE
+auto_history doctor
+```
+
+- Timeline shows tasks on this branch, newest first, including tasks later undone. Check `gth list` for intervening operations. Default 20 results, `--limit 0` for all. Older snapshots work without migration.
+- `gth search login` checks the original label, title, note, paths, symbols and changed lines. Filters combine using case-insensitive substrings. Dates include both endpoints in local time. File, symbol and code filters must match in the same file. Totals cover text lines across the entire task, with binaries counted separately.
+- Symbols come from common declarations and Git hunk headings. Verify guesses against the patch. Summaries are computed on demand. The agent can explain intent at query time. Titles and notes live in local Git refs and preserve task IDs. Pass an empty string to clear a field.
+- Repeat `--path` for exact root-relative files. Include both paths for a rename. Select the same files when applying. Conflicts stop the operation. Omitting paths reverses the whole task.
+- `auto_history doctor` reports registration, scope, last event, last capture and recent skip reason by worktree and host since v0.3. Missing events cannot establish host approval. Commits, branch switches and concurrent edits can skip attribution. Events outside trusted scope leave no diagnostics.

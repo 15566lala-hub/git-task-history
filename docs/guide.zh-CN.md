@@ -1,4 +1,4 @@
-# Git Task History v0.2 使用指南
+# Git Task History v0.3 使用指南
 
 [返回首页](../README.zh-CN.md) · [English](guide.md)
 
@@ -80,3 +80,25 @@ gth list
 - 任务历史按本地工作树和分支保存在 `refs/worktree/task-history/`。请在提交或切换分支前结束任务。快照内容保存在 Git 对象库中，移除 Skill 后仍会保留。
 - 记录期间的改动都归到声明的执行者名下。请避免多人或多个 AI 同时编辑。无法推断未记录操作的作者。来源未知的行显示 `unknown`，撤销和恢复会单独标记。
 - 请使用常规工作树。暂不支持稀疏检出、子模块和未解决的合并冲突。
+
+## 时间线、搜索与按文件撤销
+
+先定义上面的两个快捷命令。把任务 ID、路径和预览码替换为实际值。最后一条撤销命令会应用改动，确认预览后才执行。
+
+```sh
+gth timeline --limit 10
+gth search --actor Claude --path login --removed retryLimit
+gth search --function retry --since 2026-01-01 --until 2026-01-31 --json
+gth search --added 'retry = 3'
+gth search --code timeout --text login
+gth annotate TASK_ID --title "Login retries" --note "Review timeout"
+gth undo TASK_ID --path src/login.ts --path src/retry.ts
+gth undo TASK_ID --path src/login.ts --path src/retry.ts --apply PREVIEW_CODE
+auto_history doctor
+```
+
+- 时间线按当前分支从新到旧显示任务，默认最多 20 条，`--limit 0` 显示全部。已撤销的任务仍可搜索，用 `gth list` 核对后续操作。旧快照可直接查询，无需迁移。
+- `gth search 登录` 搜索原标签、标题、备注、路径、符号和改动行。各筛选条件同时生效，按不区分大小写的子串匹配。日期为本机时区，包含首尾日。路径、函数、代码和增删行条件须在同一文件命中。行数为整个任务的文本增删量，二进制文件另计。
+- 函数名来自常见声明和 Git 差异标题，可能遗漏或误判，需结合补丁确认。摘要按需生成，AI 可在查询时解释意图。标题和备注单独保存在本地 Git 引用中，不改写任务 ID。传空字符串清除对应字段。
+- `--path` 只接受项目根目录下的精确文件路径，可重复。重命名要同时选中旧路径和新路径。预览和应用须选择相同文件，冲突时停止。省略路径会撤销整个任务。
+- `auto_history doctor` 按工作树和工具显示配置、授权范围、最近事件、上次成功记录与上次跳过原因。诊断从 v0.3 开始累计。未收到事件时无法判断客户端是否已信任。轮次中提交、切换分支或并行编辑可能导致跳过，工具不会擅自回退提交或猜测归属。尚未进入受信任项目的事件不会写入诊断。

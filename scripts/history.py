@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Task snapshots in a private per-worktree Git ref. Python 3.9+, Git 2.43+."""
+"""Task snapshots in a private per-worktree Git ref. Python 3.11+, Git 2.43+."""
 import argparse
 import hashlib
 import json
@@ -208,18 +208,36 @@ class History:
                 oid, _, n, *_ = row.split(b" ")
                 number = int(n)
 
+    def reverse_side(self, target, selected):
+        if not selected:
+            return target + "^"
+        changed = paths("diff", "--name-only", "--no-renames", target + "^", target)
+        require(set(selected) <= changed, "Select exact files changed by this task.")
+        for name in selected:
+            valid_path(name)
+        # Construct the other side of the merge from the task result, reverting
+        # only selected entries. Unselected conflicting edits never enter it.
+        with tempfile.TemporaryDirectory(prefix="task-undo-") as folder:
+            env = dict(os.environ, GIT_INDEX_FILE=os.path.join(folder, "index"))
+            git("read-tree", target, env=env)
+            git("restore", "--staged", "--source=" + target + "^", "--", *selected, env=env)
+            tree = line("write-tree", env=env)
+        return create(tree, target, document("partial", "Selected files"))
+
     def change(self, args):
         require(not self.open, "Finish or cancel the active task first.")
         target = self.resolve(args.id)
         state = self.snapshot()
         index = git("ls-files", "--stage", "-z")
-        before = document("before", f"{args.cmd} {target[:12]}")
+        selected = sorted(set(getattr(args, "path", [])))
+        before = document("before", f"{args.cmd} {target[:12]}", selected=selected)
         if args.cmd == "undo":
             require(meta(target)["kind"] == "task", "Undo requires a finished task ID.")
             current = create(state, self.tip, before)
             # Reverse the operation by merging its parent into the live tree, using
             # the completed task as an explicit common base. Git touches no files here.
-            goal = line("merge-tree", "--write-tree", "--merge-base=" + target, current, target + "^")
+            side = self.reverse_side(target, selected)
+            goal = line("merge-tree", "--write-tree", "--merge-base=" + target, current, side)
         else:
             goal = line("rev-parse", target + "^{tree}")
         patch = diff(state, goal)
@@ -227,13 +245,15 @@ class History:
             print("No changes.")
             return
         affected = paths("diff", "--no-renames", "--name-only", state, goal)
+        if selected:
+            require(affected <= set(selected), "Merge would affect unselected files. Nothing applied.")
         staged = paths("diff", "--cached", "--no-renames", "--name-only", self.head)
         require(not affected & staged, "Affected files have staged edits. Review them first.")
         for p in affected:
             valid_path(p)
         apply = ["-c", "apply.ignoreWhitespace=no", "apply", "--whitespace=nowarn"]
         git(*apply, "--check", data=patch)
-        ticket = digest(self.ref, self.tip, args.cmd, target, self.head, state, goal, index.hex())[:20]
+        ticket = digest(self.ref, self.tip, args.cmd, target, selected, self.head, state, goal, index.hex())[:20]
         if not args.apply:
             emit(patch)
             print(f"\nPreview only. To apply, repeat with --apply {ticket}")
@@ -248,13 +268,18 @@ class History:
             actual = self.snapshot(restored)
             require(actual == goal and git("ls-files", "--stage", "-z") == index,
                     "Post-apply state differs. Inspect the worktree and index.")
-            self.record(actual, document(args.cmd, target[:12], "git-task-history"))
+            self.record(actual, document(args.cmd, target[:12], "git-task-history", selected=selected))
         except (Stop, OSError):
             print(f"Inspect current files. Recovery snapshot {backup[:12]}", file=sys.stderr)
             raise
 
 
 def main():
+    # Direct execution under python -I omits the scripts directory.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    sys.modules.setdefault("history", sys.modules[__name__])
+    import task_view
+
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
     start = sub.add_parser("start", help="Capture a baseline immediately before an edit")
@@ -272,14 +297,22 @@ def main():
     cmp = sub.add_parser("compare", help="Compare two recorded implementations")
     cmp.add_argument("a")
     cmp.add_argument("b")
+    task_view.commands(sub)
     for action in ("undo", "restore"):
         p = sub.add_parser(action, help="Preview a reverse merge" if action == "undo"
                            else "Preview restoring a snapshot")
         p.add_argument("id")
+        if action == "undo":
+            p.add_argument("--path", action="append", default=[], metavar="FILE",
+                           help="Reverse only this exact project-relative file. Repeat for several.")
         p.add_argument("--apply", metavar="PREVIEW_CODE", help="Apply a reviewed, unchanged plan")
     args = parser.parse_args()
     h = History()
-    if args.cmd == "start":
+    if args.cmd in ("timeline", "search"):
+        task_view.show(h, args)
+    elif args.cmd == "annotate":
+        task_view.annotate(h, args)
+    elif args.cmd == "start":
         h.start(args)
     elif args.cmd in ("finish", "cancel"):
         h.finish(args)

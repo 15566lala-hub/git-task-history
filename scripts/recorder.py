@@ -53,18 +53,22 @@ def begin(h, key):
 
 
 def finish(h, pending, event):
-    if (h.head, h.ref, h.tip) != (pending["head"], pending["ref"], pending["tip"]):
-        return
+    if h.ref != pending["ref"]:
+        return "branch-changed"
+    if h.head != pending["head"]:
+        return "head-changed"
+    if h.tip != pending["tip"]:
+        return "history-changed"
     old = set(pending["existing"])
     new = paths("ls-files", "--others", "--exclude-standard")
     include = [p for p in new if digest(p) not in old and eligible(p)]
     before = pending["tree"]
     after = h.snapshot(include)
     if before == after:
-        return
+        return "no-eligible-change"
     added = paths("diff", "--name-only", "--no-renames", "--diff-filter=A", before, after)
     if any(digest(p) in old for p in added):
-        return
+        return "no-baseline"
     changed = sorted(paths("diff", "--name-only", "--no-renames", before, after))
     label = ", ".join(Path(name).name for name in changed[:3])
     label = "".join(c if c.isprintable() else " " for c in label)[:110]
@@ -84,6 +88,7 @@ def finish(h, pending, event):
                                         provider=event.host, outcome=event.action))
     h.check()
     git("update-ref", h.ref, task, h.tip or "0" * len(task))
+    return "captured"
 
 
 def permitted(host, cwd, scope):
@@ -99,7 +104,8 @@ def permitted(host, cwd, scope):
 def advance(event, state):
     pending = read_json(state)
     now = time.time()
-    if pending and now - pending["time"] > TTL:
+    expired = bool(pending and now - pending["time"] > TTL)
+    if expired:
         state.unlink(missing_ok=True)
         pending = {}
 
@@ -108,37 +114,67 @@ def advance(event, state):
         if not pending:
             h = History()
             if h.open:
-                return
+                return "manual-active"
             snapshot = begin(h, event.turn or digest(key, now))
             snapshot["sessions"] = {key: event.turn}
             atomic(state, snapshot)
-            return
+            return "started-after-timeout" if expired else "started"
         sessions = pending["sessions"]
         if key in sessions:
             previous = sessions[key]
             if not event.turn or not previous or event.turn == previous:
-                return
+                return "in-progress"
             # A new turn appeared before the previous stop. Drop the ambiguous
             # interval, then allow the next completed turn to start afresh.
         sessions[key] = event.turn
         pending["mixed"] = True
         atomic(state, pending)
-        return
+        return "overlap"
 
     if not pending or key not in pending["sessions"]:
-        return
+        return "timeout" if expired else "no-start"
     started = pending["sessions"][key]
     if started and event.turn and started != event.turn:
-        return
+        return "turn-mismatch"
     del pending["sessions"][key]
     if pending["sessions"]:
         atomic(state, pending)
-        return
+        return "overlap"
     state.unlink(missing_ok=True)
-    if not pending.get("mixed"):
-        h = History()
-        if not h.open:
-            finish(h, pending, event)
+    if pending.get("mixed"):
+        return "overlap"
+    h = History()
+    if h.open:
+        return "manual-active"
+    return finish(h, pending, event)
+
+
+def health_path(root, host):
+    return STATE / (digest(str(root)) + "." + host + ".health.json")
+
+
+def remember(root, event, result):
+    # One fixed-size record per worktree and host. Do not save payloads,
+    # exception messages, paths, tool arguments or user prompts.
+    path = health_path(root, event.host)
+    try:
+        info = read_json(path)
+        # Duplicate terminal deliveries have no pending start. Keep the first
+        # outcome, but never coalesce distinct turns or missing Claude IDs.
+        if event.action != "begin" and event.turn:
+            key = digest(event.session, event.turn)
+            if result == "no-start" and info.get("last_stop") == key:
+                return
+            info["last_stop"] = key
+        now = int(time.time())
+        info.update(event=now, result=result)
+        if result == "captured":
+            info["capture"] = now
+        elif result not in ("started", "in-progress", "no-eligible-change"):
+            info.update(skip=now, reason=result)
+        atomic(path, info)
+    except (OSError, ValueError, AttributeError):
+        pass
 
 
 def record(event, legacy=False):
@@ -158,4 +194,9 @@ def record(event, legacy=False):
     state = STATE / (digest(str(root)) + ".json")
     with state.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        advance(event, state)
+        try:
+            outcome = advance(event, state)
+        except Exception:
+            remember(root, event, "record-error")
+            raise
+        remember(root, event, outcome)
