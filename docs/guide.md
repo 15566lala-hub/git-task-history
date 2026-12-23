@@ -1,6 +1,17 @@
-# Git Task History v0.5 guide
+# Git Task History v0.6 guide
 
 [Home](../README.md) · [简体中文](guide.zh-CN.md)
+
+## Use any coding agent
+
+Keep the full Skill folder where the agent can read it and point it at `SKILL.md`. Execute the installed scripts by absolute path from the target Git checkout. Clients without a Skill registry, plugins or hooks can follow the same instructions with local command access.
+
+1. **Inspect** with `history.py context` and `history.py timeline --json`. No hook configuration is required. Below, `gth` means running `scripts/history.py` with Python.
+2. **Delegate recording** for an authorized edit. The agent checks for active manual or automatic writers, runs `gth start "task" --actor "client"`, keeps the printed `[start]` ID and closes its own window with `gth finish --expect-start START_ID`. A stale ID stops the command. Include intended new files with `--include`. The actor is a declaration for the window, not independent evidence for every line.
+3. **Carry the workflow forward** with `scripts/auto.py instructions`. It prints a rule you can save in your client's instructions without changing any project rules itself. If the agent misses a step, a record may be missing. Verify with `gth list`.
+4. **When hooks are active** for the current client, avoid manual wrapping. A different client's registration does not cover this session. Scripts and the checkout must be accessible in the same execution environment.
+
+The installation steps below are for optional automatic recording.
 
 ## Upgrade and verify
 
@@ -46,7 +57,7 @@ auto_history status
 | Disable only Cursor capture | `auto_history uninstall --host cursor` |
 | Remove all automatic hooks | `auto_history uninstall` |
 
-Repeat `--host` with `codex`, `claude` or `cursor` as needed. Without `--trust`, installation adds the current Git project by default. Trusted paths are additive. To narrow a host’s scope, uninstall its hooks and install them again for the desired folders. Restart sessions after removal. History remains available. To remove the Skill itself, uninstall hooks before removing the Skill folder.
+Repeat `--host` with `codex`, `claude`, `cursor`, `dsh` or `zcode` as needed. Without `--trust`, installation adds the current Git project by default. Trusted paths are additive. To narrow a host’s scope, uninstall its hooks and install them again for the desired folders. Restart sessions after removal. History remains available. To remove the Skill itself, uninstall hooks before removing the Skill folder.
 
 ## Capture by host
 
@@ -55,6 +66,10 @@ Repeat `--host` with `codex`, `claude` or `cursor` as needed. Without `--trust`,
 | [Codex](https://developers.openai.com/codex/hooks/) | `~/.codex/hooks.json` | First shell or patch call until stop or interruption. Review in Settings → Hooks or CLI `/hooks`. |
 | [Claude Code](https://code.claude.com/docs/en/hooks) | `~/.claude/settings.json` | First write, edit or shell call until stop, failure or interruption. Falls back to session matching when the prompt ID is absent. |
 | [Cursor Agent](https://cursor.com/docs/agent/hooks) | `~/.cursor/hooks.json` | Prompt submission to agent stop in a single-root workspace. Tab completions are outside this integration. |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/reference/README.md) | `$DSH_HOME/cordis.patch.yml`, default home `~/.dsh` | Native plugin observes local writes, edits, patches, shell calls and turn completion. Explicit execution hosts are skipped. |
+| [ZCode Agent](https://zcode.z.ai/en/docs/hooks) | `~/.zcode/cli/config.json` | Prompt or first matching tool call through Stop, matched by session. Failed tools may retry. |
+
+Use `auto_history install --host dsh --host zcode` to select these clients. DSH needs a local profile that loads home-level Cordis patches. The installer manages a marked YAML list entry and stops on unsupported layouts or a modified block. ZCode uses process argument arrays. Review disabled external hooks in ZCode before enabling them. Restart clients and verify a capture.
 
 - Custom `CODEX_HOME` and `CLAUDE_CONFIG_DIR` are respected. The shared folder policy and pending windows live under `~/.local/state/git-task-history`. Explicit Codex trust denials take precedence. Use local sessions with command hooks in trusted projects. Cloud agents are outside this setup.
 - Open the target directly. Both the current directory and the Git root must be in scope. For missing records, check branch, worktree, hook trust, supported events and trusted paths. Unobserved tools, branch changes, rewritten commits, host crashes and timeouts can miss edits.
@@ -192,3 +207,19 @@ gth feature extract retry --base main --commit --test '["python","check.py"]'
 ```
 
 Use only authorized tests in trusted projects. All arguments after `--run` form the command. `--test` takes a JSON argument array and runs during preview and apply. Temporary copies contain snapshot files without `.git`, unrecorded dependencies or inherited credentials. Commands still have your system privileges. Exit 0 means pass, 1 means fail, other results and timeouts are inconclusive. Bisect defaults to 60 seconds per invocation, tests each state twice, audits the entire range and reverses candidates on the bad snapshot for a further check. Flaky tests, intermittent regressions, gaps and failed reversal checks limit attribution.
+
+
+## Connect another event source
+
+Skip this for portable recording. If a client emits events, run `auto_history install --host generic` to allow input for this project. This does not configure any third-party tool. Wire the client to invoke `scripts/auto.py event` synchronously before and after each edit and when a turn ends, with one JSON object on stdin per invocation. Example before a write follows.
+
+```json
+{
+  "source": "ExampleAgent", "cwd": "/absolute/project",
+  "session_id": "s1", "turn_id": "t1", "event": "begin",
+  "tool_use_id": "write-1", "tool_name": "write",
+  "tool_input": {"file_path": "hello.py", "content": "print(42)\n"}
+}
+```
+
+Use the real absolute `cwd`. After success repeat the object with `event` set to `edit`. Finish with the same source, directory, session and turn, omit the tool fields and use `completed`, `interrupted` or `error`. Use a unique tool call ID for each pair. Source names allow 1–48 ASCII letters, digits, dots, underscores or hyphens. Supported operations include `write`, `edit` and `apply_patch`. Changes without matching evidence remain uncertain. Inspect with `auto_history doctor --host generic` and disable with `auto_history uninstall --host generic`.

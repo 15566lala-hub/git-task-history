@@ -23,11 +23,18 @@ def read_json(path):
 
 
 def atomic(path, data):
-    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as f:
+    from adapters import encode
+    write_bytes(path, encode(data))
+
+
+def write_bytes(path, data):
+    if data is None:
+        path.unlink(missing_ok=True)
+        return
+    with tempfile.NamedTemporaryFile("wb", dir=path.parent, delete=False) as f:
         tmp = Path(f.name)
         try:
-            json.dump(data, f, indent=2, ensure_ascii=False)
-            f.write("\n")
+            f.write(data)
             f.flush()
             os.fsync(f.fileno())
         except BaseException:
@@ -131,6 +138,8 @@ def finish(h, batch, recovered=False, expected=None):
         member = batch["members"].get(key)
         host = member["host"] if member else None
         actor = ACTORS[host] if host else ("Mixed" if key == "mixed" else "Unverified")
+        if member and member.get("source"):
+            actor += " (" + member["source"] + ")"
         outcome = member.get("outcome", "interrupted") if member else "unverified"
         if not member and len(batch["members"]) == 1:
             outcome = next(iter(batch["members"].values())).get("outcome", "interrupted")
@@ -223,7 +232,7 @@ def advance(event, state):
         if new_member:
             owner = digest(key, event.turn, now)
             sessions[key] = owner
-            batch["members"][owner] = dict(host=event.host, turn=event.turn)
+            batch["members"][owner] = dict(host=event.host, turn=event.turn, source=event.source)
         observe(batch, event, sessions[key], eligible)
         atomic(state, batch)
         return "parallel" if len(sessions) > 1 else "started" if new_member else "in-progress"

@@ -1,42 +1,14 @@
-"""Translate host events without reading transcripts or storing prompts."""
+"""Validate one cross-host event protocol without reading transcripts."""
 from dataclasses import dataclass
-import os
 from pathlib import Path
-from platform_utils import hook_command
-import sys
+import re
 import tomllib
 
+from adapters import ADAPTERS, CODEX, HOME
 from history import digest
 
-HOME = Path.home()
-CODEX = Path(os.environ.get("CODEX_HOME") or HOME / ".codex").expanduser().resolve()
-CLAUDE = Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME / ".claude").expanduser().resolve()
-CURSOR = HOME / ".cursor"
-FILES = {"codex": CODEX / "hooks.json", "claude": CLAUDE / "settings.json",
-         "cursor": CURSOR / "hooks.json"}
-ACTORS = {"codex": "Codex", "claude": "Claude Code", "cursor": "Cursor"}
-EVENTS = {
-    "codex": {"PreToolUse": "begin", "PostToolUse": "edit", "Stop": "completed", "Interrupt": "interrupted"},
-    "claude": {"PreToolUse": "begin", "PostToolUse": "edit", "Stop": "completed", "StopFailure": "error",
-               "Interrupt": "interrupted"},
-    "cursor": {"beforeSubmitPrompt": "begin", "afterFileEdit": "edit", "stop": "completed"},
-}
-MARK = "--git-task-history-hook-v2"
-LEGACY = "--git-task-history-hook-v1"
-
-
-def entry(host, name, script):
-    command = hook_command(script, MARK, host)
-    if host == "cursor":
-        return {"command": command, "timeout": 30}
-    group = {"hooks": [{"type": "command", "command": command,
-                        "timeout": 3 if name == "Interrupt" else 30}]}
-    if name == "PreToolUse":
-        group["matcher"] = ("^(Bash|apply_patch)$" if host == "codex" else
-                            "^(Bash|Edit|MultiEdit|Write|NotebookEdit|PowerShell)$")
-    if name == "PostToolUse":
-        group["matcher"] = "^apply_patch$" if host == "codex" else "^(Edit|MultiEdit|Write)$"
-    return group
+ACTORS = {key:adapter.label for key,adapter in ADAPTERS.items()}
+ACTORS["generic"] = "External"
 
 
 def codex_trust(path):
@@ -59,39 +31,44 @@ class Event:
     turn: str
     action: str
     payload: dict
+    source: str = ""
 
 
 def normalize(host, data):
     if not isinstance(data, dict):
         return None
-    action = EVENTS[host].get(data.get("hook_event_name"))
-    if not action:
-        return None
-    if host == "cursor":
-        roots = data.get("workspace_roots")
-        if not isinstance(roots, list) or len(roots) != 1:
+    source = ""
+    if host == "generic":
+        from adapters import tool_data
+        source = data.get("source")
+        if not isinstance(source, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,48}", source):
             return None
-        cwd = roots[0]
-        session = data.get("conversation_id")
-        turn = data.get("generation_id")
-        if action == "completed":
-            action = {"completed": "completed", "aborted": "interrupted",
-                      "error": "error"}.get(data.get("status", "completed"), "error")
+        data = tool_data(data)
+        action = data.get("event")
+        if action not in ("begin", "edit", "completed", "interrupted", "error"):
+            return None
     else:
-        cwd = data.get("cwd")
-        session = data.get("session_id")
-        if host == "claude":
-            if data.get("agent_id") or data.get("cursor_version"):
+        adapter = ADAPTERS[host]
+        data = adapter.translate(data)
+        action = adapter.events.get(data.get("hook_event_name"))
+        if not action:
+            return None
+        if action == "failed-call":
+            # A failed tool may be retried within the same ZCode turn.
+            if not data.get("is_interrupt"):
                 return None
-            # Claude can omit prompt_id, especially for a failed or cancelled turn.
-            turn = data.get("prompt_id") or ""
-        else:
-            turn = data.get("turn_id")
+            action = "interrupted"
+        if host == "cursor" and action == "completed":
+            action = {"completed":"completed", "aborted":"interrupted"}.get(data.get("status","completed"),"error")
+    cwd, session, turn = data.get("cwd"), data.get("session_id"), data.get("turn_id")
     if not isinstance(cwd, str) or not Path(cwd).is_absolute():
         return None
     if not isinstance(session, str) or not session or not isinstance(turn, str):
         return None
-    if not turn and host != "claude":
+    if not turn and host not in ("claude","zcode"):
         return None
+    if source:
+        session = digest(source, session)
+    payload = {key:data[key] for key in ("tool_name","tool_input","tool_use_id","file_path","edits") if key in data}
     return Event(host, Path(cwd).resolve(), digest(host, session),
-                 digest(host, session, turn) if turn else "", action, data)
+                 digest(host, session, turn) if turn else "", action, payload, source)

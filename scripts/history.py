@@ -172,6 +172,8 @@ class History:
 
     def finish(self, args):
         require(self.open, "No active task on this branch.")
+        if args.expect_start:
+            require(self.resolve(args.expect_start) == self.tip, "This is a different edit window. Stop and inspect it.")
         if args.cmd == "cancel":
             self.record(self.snapshot(), document("cancel", "Unassigned edits"))
             return
@@ -316,7 +318,10 @@ def main():
     for p in (start, finish):
         p.add_argument("--include", action="append", default=[], metavar="PATH",
                        help="Include an untracked file by its exact root-relative path")
-    sub.add_parser("cancel", help="Close a task as unknown, keeping edits")
+    cancel = sub.add_parser("cancel", help="Close a task as unknown, keeping edits")
+    for p in (finish, cancel):
+        p.add_argument("--expect-start", help="Only close the task started by this snapshot ID")
+    sub.add_parser("context", help="Read current worktree and capture state as JSON")
     sub.add_parser("list", help="List snapshots on this branch, newest first")
     sub.add_parser("status", help="Show branch, open task and changed paths")
     sub.add_parser("blame", help="Show last recorded changes by line").add_argument("path")
@@ -355,8 +360,26 @@ def main():
         task_view.show(h, args)
     elif args.cmd == "annotate":
         task_view.annotate(h, args)
+    elif args.cmd == "context":
+        from recorder import STATE, read_json
+        batch = read_json(STATE / (digest(str(Path.cwd().resolve())) + ".json"))
+        print(json.dumps(dict(format="gth-context-v1", branch=h.branch[11:], head=h.head,
+                              history_tip=h.tip or None, manual_start=h.tip if h.open else None,
+                              pending_window=batch.get("id"), automatic_window=bool(batch),
+                              writers=sorted({m["host"] for m in batch.get("members",{}).values()}),
+                              project=str(Path.cwd())), ensure_ascii=True))
     elif args.cmd == "start":
-        h.start(args)
+        from recorder import STATE, read_json
+        from platform_utils import lock_file
+        # Coordinate manual starts with automatic writers, including other clients.
+        state = STATE / (digest(str(Path.cwd().resolve())) + ".json")
+        if STATE.is_dir():
+            with state.with_suffix(".lock").open("a") as lock:
+                lock_file(lock)
+                require(not read_json(state), "Automatic window active. Check pending before starting a task.")
+                h.start(args)
+        else:
+            h.start(args)
     elif args.cmd in ("finish", "cancel"):
         h.finish(args)
     elif args.cmd == "list":

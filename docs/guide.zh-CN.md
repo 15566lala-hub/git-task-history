@@ -1,6 +1,17 @@
-# Git Task History v0.5 使用指南
+# Git Task History v0.6 使用指南
 
 [返回首页](../README.zh-CN.md) · [English](guide.md)
+
+## 任意 AI 工具都能使用的工作流
+
+把完整的 Skill 目录放在 AI 可读取的位置，告诉它读取其中的 `SKILL.md`。运行脚本时在目标 Git 工作树里操作，使用安装目录中的脚本绝对路径。即使客户端没有技能目录、插件系统或 Hooks，也能在具备本地执行权限时使用这一流程。
+
+1. **查询历史**。直接运行 `history.py context` 和 `history.py timeline --json`。不需要安装任何自动记录配置。下文的 `gth` 代表用 Python 运行 `scripts/history.py`。
+2. **让 AI 代管快照**。授权编辑并要求记录后，AI 先确认没有其他手动或自动任务正在写入，再运行 `gth start "功能描述" --actor "工具名"`。它保留输出中的 `[start]` 编号，完成编辑后运行 `gth finish --expect-start START_ID`。编号过期时停止。新文件需要显式加 `--include`。这种方式按声明的工具名记录，不能证明每行都是这个工具写的。
+3. **延续到新会话**。运行 `scripts/auto.py instructions` 可打印简短的常驻规则，供你选择加入工具指令。脚本不会替你修改项目规则。AI 没有读取说明或忘记执行时，可能漏记。用 `gth list` 核对。
+4. **有自动记录时**。已有当前客户端自动适配的会话不要再手动包一层。其他工具的安装状态不能证明当前客户端已启用。命令行只能在脚本和项目位于同一执行环境时访问同一份历史。
+
+以下安装、升级与卸载步骤只在需要自动记录时使用。
 
 ## 升级与验证
 
@@ -46,7 +57,7 @@ auto_history status
 | 只停用 Cursor 自动记录 | `auto_history uninstall --host cursor` |
 | 移除所有自动记录 Hooks | `auto_history uninstall` |
 
-`--host` 支持 `codex`、`claude`、`cursor`，可重复。未指定 `--trust` 时安装器默认添加当前 Git 项目。传入目录会追加授权，缩小范围时先卸载对应工具的 Hooks，再按新范围安装。卸载后重启会话，历史仍保留。若要完全移除，请先停用 Hooks，再移除 Skill 文件夹。
+`--host` 支持 `codex`、`claude`、`cursor`、`dsh`、`zcode`，可重复。未指定 `--trust` 时安装器默认添加当前 Git 项目。传入目录会追加授权，缩小范围时先卸载对应工具的 Hooks，再按新范围安装。卸载后重启会话，历史仍保留。若要完全移除，请先停用 Hooks，再移除 Skill 文件夹。
 
 ## 各工具如何记录
 
@@ -55,6 +66,10 @@ auto_history status
 | [Codex](https://developers.openai.com/codex/hooks/) | `~/.codex/hooks.json` | 首次命令或补丁至结束或中断。请在设置的 Hooks 或 CLI 的 `/hooks` 审核。 |
 | [Claude Code](https://code.claude.com/docs/en/hooks) | `~/.claude/settings.json` | 首次写入、编辑或命令至结束、失败或中断。缺少提示 ID 时按会话匹配。 |
 | [Cursor Agent](https://cursor.com/docs/agent/hooks) | `~/.cursor/hooks.json` | 单根工作区中提交提示至 Agent 停止。Tab 补全不单独记录。 |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/reference/README.md) | `$DSH_HOME/cordis.patch.yml`，默认 `~/.dsh` | 原生插件监听本地文件写入、编辑、补丁、Shell 和任务结束。跳过远程执行主机。 |
+| [ZCode Agent](https://zcode.z.ai/cn/docs/hooks) | `~/.zcode/cli/config.json` | 提交请求或首次相关工具调用至 Stop，按会话匹配。工具调用失败后允许重试。 |
+
+用 `auto_history install --host dsh --host zcode` 只为这两个客户端安装。DSH 需要支持用户级 Cordis patch 的本地运行环境。安装器在 YAML 列表中维护独立标记段，遇到不兼容格式或已被手动修改的段会停止。ZCode 使用进程参数数组。若已有停用的其他钩子，先在 ZCode 中自行审核。安装后重启客户端并实际编辑一次。
 
 - 支持自定义 `CODEX_HOME` 和 `CLAUDE_CONFIG_DIR`。授权目录与等待中的轮次保存在 `~/.local/state/git-task-history`。Codex 明确拒绝信任的项目会被跳过。仅在已授权的项目中使用本地命令 Hooks，不覆盖云端代理。
 - 在本地直接打开目标项目。当前工作目录和 Git 根目录都必须在授权范围内。若记录缺失，请检查当前分支、工作树、Hook 信任状态、是否启用相关事件以及项目范围。仅用未监听的工具编辑、切换分支、改写提交历史、异常退出或 Hook 超时都可能漏记。
@@ -192,3 +207,19 @@ gth feature extract retry --base main --commit --test '["python","check.py"]'
 ```
 
 只在可信项目中运行已授权的测试。`--run` 之后的全部参数构成命令，`--test` 接收 JSON 参数数组，预览和应用时均会运行。临时目录只包含快照文件，缺少 `.git`、未记录的依赖和密钥。测试仍有当前用户的系统权限。退出码 0 表示通过，1 表示失败，其他结果或超时无法判断。二分定位默认每次限时 60 秒，每个状态测两次，再线性核对整个区间，并在异常版本反向移除候选任务复测。结果反复、期间曾修复、缺少基线或反向验证失败时，不能确定唯一来源。
+
+
+## 为其他工具接入事件
+
+只需手动查询或让 AI 代管快照时，跳过本节。若客户端能发送事件，运行 `auto_history install --host generic` 为当前项目允许事件输入。它不会修改任何第三方工具的设置。让工具在每次编辑前后和整轮结束时分别调用 `scripts/auto.py event`，每次向标准输入传一个 JSON 对象，并等待执行完毕。下面是写入前的示例。
+
+```json
+{
+  "source": "ExampleAgent", "cwd": "/absolute/project",
+  "session_id": "s1", "turn_id": "t1", "event": "begin",
+  "tool_use_id": "write-1", "tool_name": "write",
+  "tool_input": {"file_path": "hello.py", "content": "print(42)\n"}
+}
+```
+
+把 `cwd` 换成实际绝对路径。写入成功后发送同一对象并将 `event` 改为 `edit`。结束时保留来源、目录、会话和轮次编号，事件用 `completed`、`interrupted` 或 `error`，去掉工具字段。每次调用要有独立的工具编号。来源名仅限 1 至 48 位英文字母、数字、点、下划线或短横线。工具名支持 `write`、`edit` 和 `apply_patch`。无法核对的修改不会标为已验证。用 `auto_history doctor --host generic` 诊断，用 `auto_history uninstall --host generic` 停用。

@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""Git Task History v0.5.0. Local hooks for Windows, macOS and Linux, Python 3.11+."""
+"""Git Task History v0.6.0. Local hooks for Windows, macOS and Linux, Python 3.11+."""
 import argparse
 from datetime import datetime
 import json
 import os
 from pathlib import Path
-import shutil
 import sys
 
 HERE = Path(__file__).resolve()
 sys.path.insert(0, str(HERE.parent))
 from history import Stop, line, require
-from hosts import ACTORS, CLAUDE, EVENTS, FILES, HOME, LEGACY, MARK, entry, normalize
-from recorder import POLICY, STATE, TTL, atomic, health_path, permitted, read_json, record
+from adapters import ADAPTERS, CLAUDE, HOME, LEGACY, MARK, encode, parse
+from hosts import ACTORS, normalize
+from recorder import POLICY, STATE, TTL, write_bytes, health_path, permitted, read_json, record
 from history import digest
 from platform_utils import link_skill, linked, unlink_skill, utf8
 
@@ -20,79 +20,22 @@ SKILL = HERE.parent.parent
 CLAUDE_LINK = CLAUDE / "skills" / "git-task-history"
 
 
-def owns(item, host):
-    if not isinstance(item, dict):
-        return False
-    cmd = item.get("command")
-    return isinstance(cmd, str) and (cmd.endswith(" " + MARK + " " + host)
-                                     or (host == "codex" and cmd.endswith(" " + LEGACY)))
-
-
-def configure(config, host, install):
-    if "hooks" not in config and not install:
-        return
-    if host == "cursor":
-        require(config.get("version", 1) == 1, "Unsupported Cursor hook format.")
-        if install:
-            config["version"] = 1
-    hooks = config.setdefault("hooks", {})
-    require(isinstance(hooks, dict), "Expected a hooks object.")
-    had_hooks = bool(hooks)
-    for name in EVENTS[host]:
-        groups = hooks.get(name, [])
-        require(isinstance(groups, list), f"Unexpected {name} configuration.")
-        if not groups and not install:
-            continue
-        keep = []
-        for group in groups:
-            if host == "cursor":
-                if not owns(group, host):
-                    keep.append(group)
-                continue
-            require(isinstance(group, dict) and isinstance(group.get("hooks"), list),
-                    f"Unexpected group for {name}.")
-            handlers = [item for item in group["hooks"] if not owns(item, host)]
-            if handlers or not group["hooks"]:
-                keep.append({**group, "hooks": handlers})
-        if install:
-            keep.append(entry(host, name, HERE))
-        if keep:
-            hooks[name] = keep
-        else:
-            hooks.pop(name, None)
-    if not install and had_hooks and not hooks:
-        config.pop("hooks", None)
-
-
 def current(path):
     require(not path.is_symlink(), f"Refusing to replace symlinked configuration: {path}")
     return path.read_bytes() if path.exists() else None
 
 
-def unique_pairs(pairs):
-    result = {}
-    for key, value in pairs:
-        require(key not in result, f"Duplicate JSON key: {key}")
-        result[key] = value
-    return result
-
-
-def parse(data):
-    result = {} if data is None else json.loads(data, object_pairs_hook=unique_pairs)
-    require(isinstance(result, dict), "Expected a JSON object.")
-    return result
-
-
 def selected(options, policy):
     if options.host:
         return list(dict.fromkeys(options.host))
-    if options.mode != "install":
-        return list(FILES)
-    hosts = [host for host, path in FILES.items()
-             if host in policy or path.parent.is_dir() or shutil.which(host)
-             or (host == "cursor" and shutil.which("cursor-agent"))]
-    require(hosts, "No hosts detected. Use --host codex, --host claude or --host cursor.")
-    return hosts
+    if options.mode == "uninstall":
+        return [k for k in ACTORS if k in policy or
+                (k in ("codex", "claude", "cursor") and ADAPTERS[k].path.exists())]
+    return [k for k in ACTORS if k in policy or (k in ADAPTERS and ADAPTERS[k].detected())]
+
+
+def configured(host, raw, policy):
+    return host in policy and (host == "generic" or ADAPTERS[host].ready(raw))
 
 
 def save(changes):
@@ -100,19 +43,16 @@ def save(changes):
     done = []
     try:
         for path, raw, updated in changes:
-            if updated == parse(raw):
+            if updated == raw:
                 continue
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             require(current(path) == raw, f"{path} changed. Retry setup.")
-            atomic(path, updated)
+            write_bytes(path, updated)
             done.append((path, raw, updated))
     except BaseException:
         for path, raw, updated in reversed(done):
-            if parse(current(path)) == updated:
-                if raw is None:
-                    path.unlink()
-                else:
-                    atomic(path, parse(raw))
+            if current(path) == updated:
+                write_bytes(path, raw)
         raise
 
 
@@ -124,12 +64,6 @@ def roots(options):
                 "Choose a specific trusted project or development folder.")
         result.add(str(path))
     return sorted(result)
-
-
-def configured(host, config, policy):
-    return (host in policy and (host != "cursor" or config.get("version") == 1) and
-            all(entry(host, name, HERE) in config.get("hooks", {}).get(name, [])
-                for name in EVENTS[host]))
 
 
 HINTS = {
@@ -155,7 +89,9 @@ def stamp(value):
 def doctor(options):
     root = Path(line("rev-parse", "--show-toplevel")).resolve()
     policy = parse(current(POLICY))
-    print("Git Task History v0.5.0 |", root)
+    print("Git Task History v0.6.0 |", root)
+    if not selected(options, policy):
+        print("Skill only. No automatic adapter detected.")
     print("Configuration and observed events only. Verify hook approval in each client.")
     pending = read_json(STATE / (digest(str(root)) + ".json"))
     if pending:
@@ -167,7 +103,7 @@ def doctor(options):
         print("Parked windows:", len(parked), "Use history.py pending.")
     for host in selected(options, policy):
         try:
-            config = parse(current(FILES[host]))
+            config = None if host == "generic" else current(ADAPTERS[host].path)
             ok = configured(host, config, policy)
             scope = host in policy and permitted(host, root, policy.get(host, []))
             info = read_json(health_path(root, host))
@@ -190,13 +126,30 @@ def doctor(options):
             print(ACTORS[host] + ": unreadable configuration or diagnostics. Check files and permissions.")
 
 
+def instructions():
+    # Portable project-rule snippet. The caller chooses whether and where to save it.
+    print(f"Read the Git Task History instructions at {SKILL / 'SKILL.md'}.")
+    print(f"Run {HERE.with_name('history.py')} with Python 3.11+ from this Git project.")
+    print("Before authorized edits without active recording hooks, inspect context. "
+          "If idle, start a task using start TASK --actor NAME and keep the [start] ID. "
+          "After editing use finish --expect-start ID, adding --include for intended new files. "
+          "Never close another writer's task. Check the resulting history and report gaps. "
+          "Do not open an edit window for queries or history operations. Preview undo before applying.")
+
+
 def setup(options):
+    if options.mode == "instructions":
+        instructions()
+        return
     if options.mode == "doctor":
         doctor(options)
         return
     policy_raw = current(POLICY)
     policy = parse(policy_raw)
     hosts = selected(options, policy)
+    if not hosts:
+        print("Skill only. Use history.py start and finish for assisted recording. No hooks detected.")
+        return
     install = options.mode == "install"
     scope = roots(options)
     require(install or not scope, "--trust belongs to install.")
@@ -210,15 +163,14 @@ def setup(options):
                     "Run install from your project or add --trust /path/to/projects.")
     changes = []
     for host in hosts:
-        path = FILES[host]
-        raw = current(path)
-        config = parse(raw)
+        adapter = ADAPTERS.get(host)
+        raw = current(adapter.path) if adapter else None
         if options.mode == "status":
-            state = "configured" if configured(host, config, policy) else "missing or different"
+            state = "configured" if configured(host, raw, policy) else "missing or different"
             print(f"{ACTORS[host]}: {state}", *policy.get(host, []))
             continue
-        configure(config, host, install)
-        changes.append((path, raw, config))
+        if adapter:
+            changes.append((adapter.path, raw, adapter.plan(raw, install, policy)))
         if install:
             policy[host] = sorted(set(policy.get(host, [])) | set(scope))
         else:
@@ -242,7 +194,7 @@ def setup(options):
         elif not install:
             remove_link = (policy.pop("managed_claude_link", None) == str(link)
                            and linked(link) and link.resolve() == SKILL)
-    changes.append((POLICY, policy_raw, policy))
+    changes.append((POLICY, policy_raw, encode(policy)))
     try:
         save(changes)
     except BaseException:
@@ -251,6 +203,8 @@ def setup(options):
         raise
     if remove_link:
         unlink_skill(link)
+    if install and "generic" in hosts:
+        print("External event input enabled. Connect your adapter to auto.py event separately.")
     print("Configured" if install else "Removed hooks for", ", ".join(ACTORS[h] for h in hosts))
     if install:
         print("Review host trust prompts and start new local sessions.")
@@ -271,14 +225,16 @@ def dispatch(host, legacy=False):
 
 if __name__ == "__main__":
     utf8()
-    if sys.argv[1:] == [LEGACY]:
+    if sys.argv[1:] == ["event"]:
+        dispatch("generic")
+    elif sys.argv[1:] == [LEGACY]:
         dispatch("codex", legacy=True)
-    elif len(sys.argv) == 3 and sys.argv[1] == MARK and sys.argv[2] in FILES:
+    elif len(sys.argv) == 3 and sys.argv[1] == MARK and sys.argv[2] in ADAPTERS:
         dispatch(sys.argv[2])
     else:
         parser = argparse.ArgumentParser(description=__doc__)
-        parser.add_argument("mode", choices=["install", "status", "doctor", "uninstall"])
-        parser.add_argument("--host", action="append", choices=FILES, help="Repeat to select hosts")
+        parser.add_argument("mode", choices=["install", "status", "doctor", "uninstall", "instructions"])
+        parser.add_argument("--host", action="append", choices=ACTORS, help="Repeat to select hosts")
         parser.add_argument("--trust", action="append", metavar="DIR", help="Add a trusted source folder")
         try:
             setup(parser.parse_args())

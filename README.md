@@ -4,7 +4,7 @@
 
 **Undo one AI task, even when later edits are in the same file.**
 
-A local Git skill for **Claude Code, Codex and Cursor Agent**. It automatically records edits by task, so you can ask your agent to undo a change before you commit.
+Share local Git history across coding agents. Any agent that can read instructions and run Python and Git in the same checkout can record, trace, undo and extract tasks, even before you commit.
 
 > “In `login.py`, undo Claude’s retry change. Keep Cursor’s error message, my button label and Codex’s timeout. Show me the diff first.”
 
@@ -19,16 +19,21 @@ You need **Python 3.11+** and **Git 2.43+** on Windows, macOS or Linux. Recordin
 Open a trusted project with at least one commit on a named branch. Send this to your coding agent once.
 
 ```text
-Install https://github.com/15566lala-hub/git-task-history in ~/.agents/skills/git-task-history.
-If already installed, update by fast-forward only.
-From this project, run the Skill’s scripts/auto.py install for detected tools, then scripts/auto.py status.
-Tell me which tools are configured and what permissions I need to review.
+Install the full https://github.com/15566lala-hub/git-task-history repo in ~/.agents/skills/git-task-history.
+Fast-forward only if already installed. Read SKILL.md and run scripts/history.py context in this project.
+For built-in adapters, run scripts/auto.py install --host KEY for this client and scripts/auto.py status.
+Choose KEY from claude, codex, cursor, dsh or zcode.
+Otherwise manage each coding task in this session using the portable workflow. Tell me which mode is active.
 ```
 
-Review the hook prompts in each tool and start a new session. You can keep using your usual coding prompts. Hooks record supported edits without a manual Skill call each turn.
+**Portable recording** lets the agent take snapshots around an edit. If your client does not discover Skills, point it to the installed `SKILL.md`. For future sessions, add the output of `scripts/auto.py instructions` to your client's persistent instructions. Recording depends on the agent following them.
+
+**Automatic recording** has built-in adapters for Claude Code, Codex, Cursor Agent, DeepSeek Harness (DSH) and ZCode. Review the hooks or plugin and restart the client. Other tools can use the [generic event protocol](docs/guide.md).
 
 <details>
 <summary>Install from a terminal instead</summary>
+
+These commands configure all detected adapters. For portable recording, clone the repository and skip the final Python command.
 
 In the project you want to record, run the following on macOS or Linux.
 
@@ -53,14 +58,14 @@ if ($LASTEXITCODE -eq 0) { python.exe -I -B -X utf8 "$skill/scripts/auto.py" ins
 
 ## Try your first undo
 
-1. In a test project, ask your agent to make one small change to a tracked file, such as editing one line of a comment. Leave it uncommitted.
+1. In a test project, ask “Record this task with Git Task History. Change one comment in a tracked file and leave it uncommitted.”
 2. Wait until that turn finishes. In the next turn, ask the following.
 
    > Show me the latest Git Task History task, its tool and the exact diff. Preview undoing it. Leave my files unchanged.
 
 3. Look for the file you edited and a preview that reverses just that change. If it looks right, ask the agent to apply it. The agent handles the task ID and preview code.
 
-**No task appeared?** Ask the agent to run `scripts/auto.py doctor` from the installed Skill in this project. Check the last capture, project scope and hook permissions. [Setup and troubleshooting](docs/guide.md)
+**No task appeared?** For portable recording, check `scripts/history.py context` for an unfinished task. For hooks, ask the agent to run `scripts/auto.py doctor` from the installed Skill in this project. Check the last capture, project scope and hook permissions. [Setup and troubleshooting](docs/guide.md)
 
 ## Four things to ask your agent
 
@@ -73,7 +78,7 @@ if ($LASTEXITCODE -eq 0) { python.exe -I -B -X utf8 "$skill/scripts/auto.py" ins
 
 ## What to expect
 
-- Tools share history on the **same worktree and branch**. Recording starts after setup. Missing or conflicting edit evidence can appear as **Unverified** or **Mixed**.
+- Agents share history on the **same worktree and branch**. Only recorded tasks are available. Missing or conflicting edit evidence can appear as **Unverified** or **Mixed**.
 - Undo preserves later edits that merge cleanly. It stops on conflicts or staged changes to affected files. It leaves commit history intact.
 - Review suggested feature groups before applying them. A patch that applies cleanly can still need other code. Use a trusted project test to check a suspected regression.
 
