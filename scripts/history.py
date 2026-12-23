@@ -47,6 +47,10 @@ def valid_path(name):
     require(not unsafe and not Path(name).is_absolute(),
             "Use an exact path relative to the repository root.")
     p = Path(name)
+    if os.name == "nt":
+        from platform_utils import linked
+        require(not p.drive and "\\" not in name and ":" not in name and
+                not any(linked(item) for item in (p, *p.parents)), "Use a safe Git path with forward slashes.")
     require(not any(d.is_symlink() for d in p.parents), f"Symlink parent: {name}")
     require(not p.is_symlink() and (not p.exists() or p.is_file()),
             f"Expected a regular file: {name}")
@@ -224,14 +228,18 @@ class History:
             tree = line("write-tree", env=env)
         return create(tree, target, document("partial", "Selected files"))
 
-    def change(self, args, recovery=None):
+    def change(self, args, recovery=None, feature=None):
         require(not self.open, "Finish or cancel the active task first.")
-        target = recovery["tree"] if recovery else self.resolve(args.id)
+        target = (feature["version"] if feature and args.cmd == "undo" else
+                  recovery["tree"] if recovery else self.resolve(args.id))
         state = self.snapshot(recovery["extra"]) if recovery else self.snapshot()
         index = git("ls-files", "--stage", "-z")
         selected = sorted(set(getattr(args, "path", [])))
         before = document("before", f"{args.cmd} {target[:12]}", selected=selected)
-        if args.cmd in ("undo", "redo"):
+        if feature and args.cmd == "undo":
+            require(state == feature["state"], "Files changed. Preview again.")
+            goal = feature["goal"]
+        elif args.cmd in ("undo", "redo"):
             doc = meta(target)
             if args.cmd == "undo":
                 require(doc["kind"] == "task", "Undo requires a finished task ID.")
@@ -264,7 +272,7 @@ class History:
         apply = ["-c", "apply.ignoreWhitespace=no", "apply", "--whitespace=nowarn"]
         git(*apply, "--check", data=patch)
         ticket = digest(self.ref, self.tip, args.cmd, target, selected, self.head, state, goal,
-                        index.hex(), recovery)[:20]
+                        index.hex(), recovery, feature)[:20]
         if not args.apply:
             emit(patch)
             print(f"\nPreview only. To apply, repeat with --apply {ticket}")
@@ -272,6 +280,9 @@ class History:
         require(args.apply == ticket, "Stale preview. Review the current diff first.")
         require(self.snapshot(recovery["extra"] if recovery else ()) == state and git("ls-files", "--stage", "-z") == index,
                 "Files or index changed. Preview again.")
+        if feature:
+            from features import catalog
+            require(catalog(self)[1] == feature["version"], "Feature changed. Preview again.")
         backup = self.record(state, before)
         try:
             git(*apply, data=patch)
@@ -280,6 +291,7 @@ class History:
             require(actual == goal and git("ls-files", "--stage", "-z") == index,
                     "Post-apply state differs. Inspect the worktree and index.")
             self.record(actual, document(args.cmd, target[:12], "git-task-history", selected=selected,
+                                         feature=(feature or {}).get("name"),
                                          reapplies=target if args.cmd == "redo" else None))
             return True
         except (Stop, OSError):
@@ -292,6 +304,8 @@ def main():
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     sys.modules.setdefault("history", sys.modules[__name__])
     import task_view
+    from platform_utils import utf8
+    utf8()
 
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -311,6 +325,9 @@ def main():
     cmp.add_argument("a")
     cmp.add_argument("b")
     task_view.commands(sub)
+    import features, diagnose
+    features.commands(sub)
+    diagnose.commands(sub)
     sub.add_parser("pending", help="Inspect an unfinished automatic window in this worktree")
     recovery = sub.add_parser("recover", help="Preview closing a pending window after all writers stop")
     recovery.add_argument("id", metavar="WINDOW_ID")
@@ -327,7 +344,11 @@ def main():
         p.add_argument("--apply", metavar="PREVIEW_CODE", help="Apply a reviewed, unchanged plan")
     args = parser.parse_args()
     h = History()
-    if args.cmd in ("pending", "recover"):
+    if args.cmd in ("feature", "deps"):
+        features.handle(h, args)
+    elif args.cmd in ("diagnose", "bisect"):
+        diagnose.handle(h, args)
+    elif args.cmd in ("pending", "recover"):
         from recorder import recover
         recover(h, args)
     elif args.cmd in ("timeline", "search"):
@@ -372,5 +393,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (Stop, OSError, ValueError) as error:
+    except (Stop, OSError, ValueError, subprocess.SubprocessError) as error:
         sys.exit(f"Stopped: {error}")

@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 import os
 from pathlib import Path
-import shlex
+from platform_utils import hook_command
 import sys
 import tomllib
 
@@ -26,7 +26,7 @@ LEGACY = "--git-task-history-hook-v1"
 
 
 def entry(host, name, script):
-    command = shlex.join([sys.executable, "-I", "-B", str(script), MARK, host])
+    command = hook_command(script, MARK, host)
     if host == "cursor":
         return {"command": command, "timeout": 30}
     group = {"hooks": [{"type": "command", "command": command,

@@ -1,4 +1,4 @@
-# Git Task History · v0.4
+# Git Task History · v0.5
 
 **English** · [简体中文](README.zh-CN.md) · [Quick start](#quick-start) · [Usage guide](docs/guide.md) · [MIT](LICENSE)
 
@@ -20,12 +20,12 @@ Open a trusted Git project in your agent and send this once.
 
 Review the hook prompts in each tool, then start a new session. Ask for a small edit to a tracked file. **After the turn finishes**, ask “Show my latest recorded task and its diff.”
 
-Requires macOS or Linux, Python 3.11+ and Git 2.43+. The recording tools run locally without an extra API key.
+Requires Windows, macOS or Linux, Python 3.11+ and Git 2.43+. The recording tools run locally without an extra API key.
 
 <details>
 <summary>Install from a terminal instead</summary>
 
-Run from the project you want to record.
+In the project you want to record, run the following on macOS or Linux.
 
 ```sh
 skill="$HOME/.agents/skills/git-task-history"
@@ -34,11 +34,19 @@ git clone https://github.com/15566lala-hub/git-task-history.git "$skill" &&
 python3 -I -B "$skill/scripts/auto.py" install
 ```
 
+On Windows, use PowerShell. Make sure your tools can find `python.exe` and Git on PATH.
+
+```powershell
+$skill = Join-Path $HOME '.agents/skills/git-task-history'
+git clone https://github.com/15566lala-hub/git-task-history.git $skill
+if ($LASTEXITCODE -eq 0) { python.exe -I -B -X utf8 "$skill/scripts/auto.py" install }
+```
+
 [Upgrade, configure more projects or uninstall](docs/guide.md)
 
 </details>
 
-**Upgrading from v0.3?** Update the Skill and rerun `scripts/auto.py install` in your project. Review the new edit hooks and restart your sessions. Existing snapshots stay readable.
+**Upgrading from v0.4?** Update the Skill and rerun `scripts/auto.py install` in your project. Review hook prompts and restart your sessions. Existing snapshots stay readable.
 
 ## What to ask
 
@@ -51,10 +59,16 @@ python3 -I -B "$skill/scripts/auto.py" install
 | Redo an undo | Preview reapplying just the files I undid last time. |
 | Recover after a crash | Show unfinished windows and preview saving the changes. Leave my files in place. |
 | Check authorship | Separate confirmed tool edits from mixed and unverified changes. |
-| Reuse a change | Export that task as a patch and check what it depends on. |
+| Group a feature | Find tasks for login retries across sessions. Flag unrelated edits before grouping them. |
+| Check impact | What calls the retry helper? Show file and line evidence before removing it. |
+| Extract a feature | Preview a branch based on main with login retries only. Leave out the copy edit. |
+| Undo or restore | Undo login retries together. Keep my later edits. I may want to restore this undo later. |
+| Investigate a regression | Rank tasks from this stack trace. Use my test to check before, after and with the suspect change reversed. |
 | Compare approaches | Compare the Claude and Codex implementations and check whether they started from the same snapshot. |
 | Label a task | Name this task “Login retries” and add a note to review the timeout. |
 | Diagnose a gap | Check the last successful capture for each tool and explain any skipped events. |
+
+Let your agent handle IDs and preview codes. Confirm the proposed grouping. Extraction checks that the patch applies to the requested base. Use project tests to verify behavior. For regressions, ask for the evidence behind each candidate.
 
 ## When work overlaps
 

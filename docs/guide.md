@@ -1,8 +1,26 @@
-# Git Task History v0.4 guide
+# Git Task History v0.5 guide
 
 [Home](../README.md) · [简体中文](guide.zh-CN.md)
 
 ## Upgrade and verify
+
+### Windows PowerShell
+
+Put Git and Python 3.11+ on the host PATH. Use local storage and forward slashes in Git paths. Claude Code discovery uses a directory junction. These functions last for the current PowerShell session. For a new install, see the README.
+
+```powershell
+$skill = Join-Path $HOME '.agents/skills/git-task-history'
+function auto_history { python.exe -I -B -X utf8 "$skill/scripts/auto.py" @args }
+function gth { python.exe -I -B -X utf8 "$skill/scripts/history.py" @args }
+git -C $skill pull --ff-only
+if ($LASTEXITCODE -eq 0) { auto_history install }
+auto_history status
+gth list
+```
+
+Older PowerShell redirection can re-encode patch bytes. Prefer `feature extract --output` below.
+
+### macOS / Linux
 
 Run from the root of the project you want to record. Existing snapshots stay in place.
 
@@ -129,3 +147,48 @@ gth redo UNDO_ID --apply PREVIEW_CODE
 - `pending` lists windows and available change statistics for this worktree. An unfinished window can still be active. Stop all writers first. A new turn in the same session or the next event after 12 hours can seal an interrupted window. Check timeline JSON for `recovered`.
 - `recover WINDOW_ID save` previews and records the current net change from the baseline, potentially including later edits. Unverified changes remain separate. Substitute `discard` to stop tracking and keep files, or `restore` to return files to the baseline, potentially removing new files or later work. Branch, history and HEAD checks can block recovery. For committed work save first and undo the task. Inspect parked windows on their original branch.
 - Use the `[undo]` operation ID from `gth list` for redo. It reverses the actual undo delta, including any file selection, keeping later mergeable edits. Conflicts, staged changes to affected files, stale previews and duplicate redos stop the operation. Both undo and redo preserve HEAD and commit history and create a `[before]` snapshot on apply.
+
+
+## Feature history and extraction
+
+Ask your agent to “Find the login retry tasks, exclude the copy edit and extract a new branch based on main.” The agent can handle these commands. Pick the examples you need and replace uppercase placeholders.
+
+```sh
+gth feature list
+gth feature suggest
+gth feature create retry TASK_A TASK_B
+gth feature parts TASK_C
+gth feature add retry TASK_C --part PART_ID
+gth feature remove retry TASK_B --path src/copy.ts
+gth feature show retry
+gth deps TASK_A
+gth feature analyze retry
+```
+
+- Each worktree and branch has its own groups. Suggestions look at the latest 80 tasks by default. Overlapping regions or matching definitions score 35, same file 20, references 20, shared label words 15 and timestamps within 30 minutes 10. Pairs scoring at least 25 appear for review. Optionally rebuild the local SQLite suggestion cache with `feature index --limit 200`.
+- Create, add and remove update local membership immediately. Start empty with `feature create NAME`. Repeat either `--path` or `--part` to select files or complete hunks. Adjacent edits, additions, deletions and binary files can be indivisible. Groups can share parts.
+- Dependency reports identify definitions, references, paths, lines and upstream and downstream relationships by part. Python tries AST. Common languages use patterns. Add `--tree-sitter` to use locally installed tree-sitter and matching grammar packages in this Python environment, with pattern fallback. Historical fragments can miss runtime calls, confuse names or include obsolete references.
+- Inspect sharing with `feature show` and risks with `feature analyze`. Use `--allow-shared`, `--allow-uncertain` or `--review-risk` only after review. Conflicts and detected unresolved references block replay. Adjust membership or baseline and preview again.
+
+```sh
+gth feature extract retry --base main --output retry.patch
+gth feature extract retry --base main --branch feature/retry
+gth feature extract retry --base main --commit
+gth feature undo retry
+gth feature restore retry UNDO_ID
+```
+
+Extraction starts from the chosen commit, replays selected deltas chronologically and verifies the patch in a temporary index. Choose a new patch file, a new local branch or a standalone commit with a private ref. Branches and commits require a Git identity. The checkout and staging area stay in place. Nothing is pushed. Feature undo works in reverse order. Restore uses the actual change from the specified `[undo]` entry. Preview each operation and repeat with the same arguments plus `--apply PREVIEW_CODE` after review.
+
+## Investigate a regression
+
+Supply trace text, symbols or file locations. Scores rank evidence. Historical hunk ranges can drift. Confirm behavior with known good and bad task IDs, including uncommitted snapshots.
+
+```sh
+gth diagnose "request failed" --log "at src/login.ts:42" --symbol retry
+gth diagnose --path src/login.ts --line 42 --since 2026-01-01
+gth bisect --good TASK_A --bad TASK_B --run python check.py
+gth feature extract retry --base main --commit --test '["python","check.py"]'
+```
+
+Use only authorized tests in trusted projects. All arguments after `--run` form the command. `--test` takes a JSON argument array and runs during preview and apply. Temporary copies contain snapshot files without `.git`, unrecorded dependencies or inherited credentials. Commands still have your system privileges. Exit 0 means pass, 1 means fail, other results and timeouts are inconclusive. Bisect defaults to 60 seconds per invocation, tests each state twice, audits the entire range and reverses candidates on the bad snapshot for a further check. Flaky tests, intermittent regressions, gaps and failed reversal checks limit attribution.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Git Task History v0.4.0. Local hooks for macOS and Linux, Python 3.11+."""
+"""Git Task History v0.5.0. Local hooks for Windows, macOS and Linux, Python 3.11+."""
 import argparse
 from datetime import datetime
 import json
@@ -14,6 +14,7 @@ from history import Stop, line, require
 from hosts import ACTORS, CLAUDE, EVENTS, FILES, HOME, LEGACY, MARK, entry, normalize
 from recorder import POLICY, STATE, TTL, atomic, health_path, permitted, read_json, record
 from history import digest
+from platform_utils import link_skill, linked, unlink_skill, utf8
 
 SKILL = HERE.parent.parent
 CLAUDE_LINK = CLAUDE / "skills" / "git-task-history"
@@ -154,7 +155,7 @@ def stamp(value):
 def doctor(options):
     root = Path(line("rev-parse", "--show-toplevel")).resolve()
     policy = parse(current(POLICY))
-    print("Git Task History v0.4.0 |", root)
+    print("Git Task History v0.5.0 |", root)
     print("Configuration and observed events only. Verify hook approval in each client.")
     pending = read_json(STATE / (digest(str(root)) + ".json"))
     if pending:
@@ -235,21 +236,21 @@ def setup(options):
             require(link.resolve() == SKILL, f"Existing Claude skill at {link}. Keep one installation.")
         elif install and link != SKILL:
             link.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            link.symlink_to(SKILL, target_is_directory=True)
+            link_skill(link, SKILL)
             policy["managed_claude_link"] = str(link)
             made_link = True
         elif not install:
             remove_link = (policy.pop("managed_claude_link", None) == str(link)
-                           and link.is_symlink() and link.resolve() == SKILL)
+                           and linked(link) and link.resolve() == SKILL)
     changes.append((POLICY, policy_raw, policy))
     try:
         save(changes)
     except BaseException:
-        if made_link and link.is_symlink() and link.resolve() == SKILL:
-            link.unlink()
+        if made_link and linked(link) and link.resolve() == SKILL:
+            unlink_skill(link)
         raise
     if remove_link:
-        link.unlink()
+        unlink_skill(link)
     print("Configured" if install else "Removed hooks for", ", ".join(ACTORS[h] for h in hosts))
     if install:
         print("Review host trust prompts and start new local sessions.")
@@ -269,6 +270,7 @@ def dispatch(host, legacy=False):
 
 
 if __name__ == "__main__":
+    utf8()
     if sys.argv[1:] == [LEGACY]:
         dispatch("codex", legacy=True)
     elif len(sys.argv) == 3 and sys.argv[1] == MARK and sys.argv[2] in FILES:

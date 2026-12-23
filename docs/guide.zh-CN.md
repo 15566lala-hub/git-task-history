@@ -1,8 +1,26 @@
-# Git Task History v0.4 使用指南
+# Git Task History v0.5 使用指南
 
 [返回首页](../README.zh-CN.md) · [English](guide.md)
 
 ## 升级与验证
+
+### Windows PowerShell
+
+确保 Git 和 Python 3.11+ 在工具的 PATH 中，使用本地磁盘和正斜杠 Git 路径。Claude Code 的共享目录使用目录联接。下列函数只在当前 PowerShell 会话中有效。首次安装见首页。
+
+```powershell
+$skill = Join-Path $HOME '.agents/skills/git-task-history'
+function auto_history { python.exe -I -B -X utf8 "$skill/scripts/auto.py" @args }
+function gth { python.exe -I -B -X utf8 "$skill/scripts/history.py" @args }
+git -C $skill pull --ff-only
+if ($LASTEXITCODE -eq 0) { auto_history install }
+auto_history status
+gth list
+```
+
+旧版 PowerShell 重定向可能改变二进制补丁编码。优先使用下文的 `feature extract --output`。
+
+### macOS / Linux
 
 在需要记录的项目根目录执行。已安装旧版的用户可以保留原有记录。
 
@@ -129,3 +147,48 @@ gth redo UNDO_ID --apply PREVIEW_CODE
 - `pending` 显示当前工作树的窗口和可用的差异统计。未结束的窗口可能还在运行。先让所有写入者停止。相同会话开始新轮次或窗口超过 12 小时后，下次收到事件时会尝试保存中断记录。先查时间线中的 `recovered` 字段。
 - `recover WINDOW_ID save` 预览并保存相对于开始快照的净变化，包括之后的修改。没有证据的部分单独标记。将模式换成 `discard` 仅关闭记录、保留文件，换成 `restore` 会把工作文件恢复到开始状态，可能移除本轮新文件和后续修改。分支、记录链或 HEAD 不符合恢复条件时停止。已提交的任务请先保存记录，再按任务撤销。对于搁置窗口，先在原分支检查。不要自动切换分支。
 - 用 `gth list` 找到要重做的 `[undo]` 操作 ID。重做只反向应用那次撤销产生的差异，保留能合并的后续改动。遇到冲突、目标有暂存修改、预览过期或已重做时停止。撤销和重做都不移动 HEAD，不改写原提交。应用前生成 `[before]` 快照。
+
+
+## 需求历史与提取
+
+可以直接让 AI「找出登录重试涉及的任务，去掉无关文案，再从 main 提取到新分支」。下面是 AI 使用的命令，日常无需记忆。每个示例按需选择，先替换大写占位符。
+
+```sh
+gth feature list
+gth feature suggest
+gth feature create retry TASK_A TASK_B
+gth feature parts TASK_C
+gth feature add retry TASK_C --part PART_ID
+gth feature remove retry TASK_B --path src/copy.ts
+gth feature show retry
+gth deps TASK_A
+gth feature analyze retry
+```
+
+- 分组按工作树和分支保存。建议只读，默认看最近 80 个任务。重叠位置或同名定义占 35 分，同文件 20 分，引用关系 20 分，标签词 15 分，半小时内 10 分。25 分起列出候选。用 `feature index --limit 200` 可重建本地 SQLite 缓存，仅辅助建议。
+- 创建、添加和移除会立即修改本地分组。空组可用 `feature create NAME`。按文件用 `--path`，按完整差异块用 `--part`，二者均可重复。相邻改动、新增、删除和二进制文件可能无法再拆。一个差异块可以属于多个需求。
+- 依赖分析按差异块给出定义、引用、路径、行号及上下游关系。Python 尝试 AST。常见语言使用模式匹配。加 `--tree-sitter` 可调用当前 Python 环境中已安装的 tree-sitter 和对应语言包，缺少时回退。分析基于历史片段，重名、运行时依赖、跨语言调用或已删除的代码都可能产生误判。
+- 查看 `feature show` 的共享项和 `feature analyze` 的风险。仅在核对后使用 `--allow-shared`、`--allow-uncertain` 或 `--review-risk`。冲突及检测到的悬空引用会阻止操作。需要时先调整分组或基线，再重新预览。
+
+```sh
+gth feature extract retry --base main --output retry.patch
+gth feature extract retry --base main --branch feature/retry
+gth feature extract retry --base main --commit
+gth feature undo retry
+gth feature restore retry UNDO_ID
+```
+
+提取从指定提交开始，按时间重放选中的差异，并用临时索引验证补丁。选择新补丁文件、新本地分支或带本地引用的独立提交之一。分支与提交需要 Git 作者配置。不会切换分支、暂存或推送。需求撤销按倒序合并。恢复使用这次 `[undo]` 的编号，只重放实际撤销的内容。三类操作均先预览，核对后用相同参数追加 `--apply PREVIEW_CODE`。
+
+## 定位回归
+
+传入日志片段、符号、文件或行号。得分按匹配线索排序，行号取历史差异块范围，不能证明因果。用已知正常和异常的任务编号验证未提交的代码。
+
+```sh
+gth diagnose "request failed" --log "at src/login.ts:42" --symbol retry
+gth diagnose --path src/login.ts --line 42 --since 2026-01-01
+gth bisect --good TASK_A --bad TASK_B --run python check.py
+gth feature extract retry --base main --commit --test '["python","check.py"]'
+```
+
+只在可信项目中运行已授权的测试。`--run` 之后的全部参数构成命令，`--test` 接收 JSON 参数数组，预览和应用时均会运行。临时目录只包含快照文件，缺少 `.git`、未记录的依赖和密钥。测试仍有当前用户的系统权限。退出码 0 表示通过，1 表示失败，其他结果或超时无法判断。二分定位默认每次限时 60 秒，每个状态测两次，再线性核对整个区间，并在异常版本反向移除候选任务复测。结果反复、期间曾修复、缺少基线或反向验证失败时，不能确定唯一来源。

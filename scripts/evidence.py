@@ -61,11 +61,12 @@ def predict(old, kind, payload):
         return "".join(x[1:] + "\n" for x in payload)
     if kind == "Edit":
         require(isinstance(payload, list) and payload, "Missing edits.")
-        value = old or ""
+        value = (old or "").replace("\r\n", "\n")
         for edit in payload:
             require(isinstance(edit, dict), "Invalid edit.")
             src, dst = edit["old_string"], edit["new_string"]
             require(isinstance(src, str) and isinstance(dst, str), "Invalid replacement.")
+            src, dst = src.replace("\r\n","\n"), dst.replace("\r\n","\n")
             if not src:
                 require(not value, "Uncertain insertion.")
                 value = dst
@@ -76,7 +77,7 @@ def predict(old, kind, payload):
         return value
     # A Codex patch may omit unchanged lines. Only accept unique exact hunks.
     require(old is not None, "Missing original file.")
-    lines = old.splitlines(keepends=True)
+    lines = old.replace("\r\n","\n").splitlines(keepends=True)
     chunks = [[]]
     for row in payload:
         if row.startswith("@@"):
@@ -108,7 +109,7 @@ def observe(batch, event, owner, eligible):
         path = Path(os.path.abspath(event.cwd / raw))
         if not path.is_relative_to(Path.cwd()):
             continue
-        name = str(path.relative_to(Path.cwd()))
+        name = path.relative_to(Path.cwd()).as_posix()
         key = digest(name)
         if key in batch["ambiguous"]:
             continue
@@ -125,8 +126,10 @@ def observe(batch, event, owner, eligible):
             if p.exists():
                 require(p.stat().st_size <= 2**20, "Large edit.")
                 raw_bytes = p.read_bytes()
-                actual = ["100755" if p.stat().st_mode & 0o100 else "100644",
-                          line("hash-object", "--stdin", data=raw_bytes)]
+                mode = ("100755" if p.stat().st_mode & 0o100 else "100644")
+                if os.name == "nt":
+                    mode = prior[0] if prior else "100644"
+                actual = [mode, line("hash-object", "--path="+name, "--stdin", data=raw_bytes)]
             else:
                 actual = None
             if event.action == "begin":
@@ -144,9 +147,11 @@ def observe(batch, event, owner, eligible):
                 old = git("cat-file", "blob", prior[1]).decode()
             expected = predict(old, kind, data)
             if actual:
-                require(expected is not None and expected.encode() == raw_bytes, "Unexpected output.")
+                require(expected is not None and
+                        expected.encode().replace(b"\r\n", b"\n") == raw_bytes.replace(b"\r\n", b"\n"),
+                        "Unexpected output.")
                 require(not prior or actual[0] == prior[0], "Mode changed.")
-                require(line("hash-object", "-w", "--stdin", data=raw_bytes) == actual[1], "Blob changed.")
+                require(line("hash-object", "-w", "--path="+name, "--stdin", data=raw_bytes) == actual[1], "Blob changed.")
             else:
                 require(expected is None, "Unexpected deletion.")
             batch["writes"].setdefault(key, []).append([owner, actual])

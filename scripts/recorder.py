@@ -1,5 +1,5 @@
 """Coordinate independent local agents through a single per-worktree lock."""
-import fcntl
+from platform_utils import lock_file, replace
 import json
 import os
 from pathlib import Path
@@ -34,7 +34,7 @@ def atomic(path, data):
             tmp.unlink(missing_ok=True)
             raise
     try:
-        os.replace(tmp, path)
+        replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -258,7 +258,7 @@ def recover(h, args):
         print("No pending windows.")
         return
     with state.with_suffix(".lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        lock_file(lock)
         h.check()
         windows = [(p, read_json(p)) for p in [state, *sorted(STATE.glob(state.stem + ".*.pending"))]
                    if p.exists()]
@@ -351,7 +351,7 @@ def record(event, legacy=False):
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     state = STATE / (digest(str(root)) + ".json")
     with state.with_suffix(".lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        lock_file(lock)
         try:
             outcome = advance(event, state)
         except Exception:
