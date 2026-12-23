@@ -16,10 +16,10 @@ FILES = {"codex": CODEX / "hooks.json", "claude": CLAUDE / "settings.json",
          "cursor": CURSOR / "hooks.json"}
 ACTORS = {"codex": "Codex", "claude": "Claude Code", "cursor": "Cursor"}
 EVENTS = {
-    "codex": {"PreToolUse": "begin", "Stop": "completed", "Interrupt": "interrupted"},
-    "claude": {"PreToolUse": "begin", "Stop": "completed", "StopFailure": "error",
+    "codex": {"PreToolUse": "begin", "PostToolUse": "edit", "Stop": "completed", "Interrupt": "interrupted"},
+    "claude": {"PreToolUse": "begin", "PostToolUse": "edit", "Stop": "completed", "StopFailure": "error",
                "Interrupt": "interrupted"},
-    "cursor": {"beforeSubmitPrompt": "begin", "stop": "completed"},
+    "cursor": {"beforeSubmitPrompt": "begin", "afterFileEdit": "edit", "stop": "completed"},
 }
 MARK = "--git-task-history-hook-v2"
 LEGACY = "--git-task-history-hook-v1"
@@ -34,6 +34,8 @@ def entry(host, name, script):
     if name == "PreToolUse":
         group["matcher"] = ("^(Bash|apply_patch)$" if host == "codex" else
                             "^(Bash|Edit|MultiEdit|Write|NotebookEdit|PowerShell)$")
+    if name == "PostToolUse":
+        group["matcher"] = "^apply_patch$" if host == "codex" else "^(Edit|MultiEdit|Write)$"
     return group
 
 
@@ -56,6 +58,7 @@ class Event:
     session: str
     turn: str
     action: str
+    payload: dict
 
 
 def normalize(host, data):
@@ -71,7 +74,7 @@ def normalize(host, data):
         cwd = roots[0]
         session = data.get("conversation_id")
         turn = data.get("generation_id")
-        if action != "begin":
+        if action == "completed":
             action = {"completed": "completed", "aborted": "interrupted",
                       "error": "error"}.get(data.get("status", "completed"), "error")
     else:
@@ -91,4 +94,4 @@ def normalize(host, data):
     if not turn and host != "claude":
         return None
     return Event(host, Path(cwd).resolve(), digest(host, session),
-                 digest(host, session, turn) if turn else "", action)
+                 digest(host, session, turn) if turn else "", action, data)

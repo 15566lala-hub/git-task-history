@@ -224,15 +224,25 @@ class History:
             tree = line("write-tree", env=env)
         return create(tree, target, document("partial", "Selected files"))
 
-    def change(self, args):
+    def change(self, args, recovery=None):
         require(not self.open, "Finish or cancel the active task first.")
-        target = self.resolve(args.id)
-        state = self.snapshot()
+        target = recovery["tree"] if recovery else self.resolve(args.id)
+        state = self.snapshot(recovery["extra"]) if recovery else self.snapshot()
         index = git("ls-files", "--stage", "-z")
         selected = sorted(set(getattr(args, "path", [])))
         before = document("before", f"{args.cmd} {target[:12]}", selected=selected)
-        if args.cmd == "undo":
-            require(meta(target)["kind"] == "task", "Undo requires a finished task ID.")
+        if args.cmd in ("undo", "redo"):
+            doc = meta(target)
+            if args.cmd == "undo":
+                require(doc["kind"] == "task", "Undo requires a finished task ID.")
+                require(not doc.get("uncertain") or args.allow_uncertain,
+                        "Mixed or unverified origin. Review export first, then use --allow-uncertain explicitly.")
+            else:
+                require(doc["kind"] == "undo" and meta(target + "^")["kind"] == "before",
+                        "Redo requires the ID of an [undo] operation.")
+                require(not any(meta(x).get("reapplies") == target
+                                for x in line("rev-list", "--first-parent", target + ".." + self.tip).splitlines()),
+                        "This undo was already redone. Choose another [undo] ID.")
             current = create(state, self.tip, before)
             # Reverse the operation by merging its parent into the live tree, using
             # the completed task as an explicit common base. Git touches no files here.
@@ -253,13 +263,14 @@ class History:
             valid_path(p)
         apply = ["-c", "apply.ignoreWhitespace=no", "apply", "--whitespace=nowarn"]
         git(*apply, "--check", data=patch)
-        ticket = digest(self.ref, self.tip, args.cmd, target, selected, self.head, state, goal, index.hex())[:20]
+        ticket = digest(self.ref, self.tip, args.cmd, target, selected, self.head, state, goal,
+                        index.hex(), recovery)[:20]
         if not args.apply:
             emit(patch)
             print(f"\nPreview only. To apply, repeat with --apply {ticket}")
             return
         require(args.apply == ticket, "Stale preview. Review the current diff first.")
-        require(self.snapshot() == state and git("ls-files", "--stage", "-z") == index,
+        require(self.snapshot(recovery["extra"] if recovery else ()) == state and git("ls-files", "--stage", "-z") == index,
                 "Files or index changed. Preview again.")
         backup = self.record(state, before)
         try:
@@ -268,7 +279,9 @@ class History:
             actual = self.snapshot(restored)
             require(actual == goal and git("ls-files", "--stage", "-z") == index,
                     "Post-apply state differs. Inspect the worktree and index.")
-            self.record(actual, document(args.cmd, target[:12], "git-task-history", selected=selected))
+            self.record(actual, document(args.cmd, target[:12], "git-task-history", selected=selected,
+                                         reapplies=target if args.cmd == "redo" else None))
+            return True
         except (Stop, OSError):
             print(f"Inspect current files. Recovery snapshot {backup[:12]}", file=sys.stderr)
             raise
@@ -298,17 +311,26 @@ def main():
     cmp.add_argument("a")
     cmp.add_argument("b")
     task_view.commands(sub)
-    for action in ("undo", "restore"):
-        p = sub.add_parser(action, help="Preview a reverse merge" if action == "undo"
+    sub.add_parser("pending", help="Inspect an unfinished automatic window in this worktree")
+    recovery = sub.add_parser("recover", help="Preview closing a pending window after all writers stop")
+    recovery.add_argument("id", metavar="WINDOW_ID")
+    recovery.add_argument("mode", choices=("save", "discard", "restore"))
+    recovery.add_argument("--apply", metavar="PREVIEW_CODE")
+    for action in ("undo", "redo", "restore"):
+        p = sub.add_parser(action, help="Preview a reverse merge" if action != "restore"
                            else "Preview restoring a snapshot")
         p.add_argument("id")
         if action == "undo":
+            p.add_argument("--allow-uncertain", action="store_true", help="Include an explicitly reviewed mixed or unverified task")
             p.add_argument("--path", action="append", default=[], metavar="FILE",
                            help="Reverse only this exact project-relative file. Repeat for several.")
         p.add_argument("--apply", metavar="PREVIEW_CODE", help="Apply a reviewed, unchanged plan")
     args = parser.parse_args()
     h = History()
-    if args.cmd in ("timeline", "search"):
+    if args.cmd in ("pending", "recover"):
+        from recorder import recover
+        recover(h, args)
+    elif args.cmd in ("timeline", "search"):
         task_view.show(h, args)
     elif args.cmd == "annotate":
         task_view.annotate(h, args)

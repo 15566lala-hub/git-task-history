@@ -6,7 +6,8 @@ from pathlib import Path
 import tempfile
 import time
 
-from history import History, create, digest, document, git, line, paths
+from evidence import groups, observe, overlay
+from history import Stop, emit, diff, require, History, create, digest, document, git, line, paths
 from hosts import ACTORS, HOME, codex_trust
 
 STATE = HOME / ".local" / "state" / "git-task-history"
@@ -52,42 +53,104 @@ def begin(h, key):
             "existing": [digest(p) for p in paths("ls-files", "--others", "--exclude-standard")]}
 
 
-def finish(h, pending, event):
-    if h.ref != pending["ref"]:
+def pin(batch):
+    return "refs/worktree/task-pending/" + batch["id"]
+
+
+def window(h, key):
+    batch = begin(h, key)
+    batch.update(id=digest(h.ref, key, batch["time"])[:16], sessions={}, members={},
+                 writes={}, calls={}, ambiguous={})
+    # A tree mentioned only in a JSON file can be pruned by Git.
+    git("update-ref", pin(batch), batch["tree"], "0" * len(h.head))
+    return batch
+
+
+def close_window(state, batch):
+    state.unlink(missing_ok=True)
+    if batch.get("id"):
+        git("update-ref", "-d", pin(batch), batch["tree"])
+
+
+def commits_between(start, end):
+    if start == end:
+        return {}
+    rows = line("rev-list", "--parents", "--reverse", start + ".." + end).splitlines()
+    commits = {}
+    parent = start
+    for row in rows:
+        oid, *parents = row.split()
+        if parents != [parent]:
+            return None
+        commits[oid] = paths("diff", "--no-renames", "--name-only", parent, oid)
+        parent = oid
+    return commits if parent == end else None
+
+
+def current_tree(h, batch):
+    old = set(batch["existing"])
+    include = sorted(p for p in paths("ls-files", "--others", "--exclude-standard")
+                     if digest(p) not in old and eligible(p))
+    tree = h.snapshot(include)
+    added = paths("diff", "--name-only", "--no-renames", "--diff-filter=A", batch["tree"], tree)
+    require(not any(digest(p) in old for p in added), "An existing untracked file lacks a baseline.")
+    return tree, include
+
+
+def finish(h, batch, recovered=False, expected=None):
+    if h.ref != batch["ref"]:
         return "branch-changed"
-    if h.head != pending["head"]:
-        return "head-changed"
-    if h.tip != pending["tip"]:
+    if h.tip != batch["tip"] or h.open:
         return "history-changed"
-    old = set(pending["existing"])
-    new = paths("ls-files", "--others", "--exclude-standard")
-    include = [p for p in new if digest(p) not in old and eligible(p)]
-    before = pending["tree"]
-    after = h.snapshot(include)
+    commits = commits_between(batch["head"], h.head)
+    if commits is None:
+        return "head-changed"
+    before = batch["tree"]
+    after, extra = current_tree(h, batch)
+    require(expected is None or after == expected, "Stale recovery preview.")
     if before == after:
         return "no-eligible-change"
-    added = paths("diff", "--name-only", "--no-renames", "--diff-filter=A", before, after)
-    if any(digest(p) in old for p in added):
-        return "no-baseline"
-    changed = sorted(paths("diff", "--name-only", "--no-renames", before, after))
-    label = ", ".join(Path(name).name for name in changed[:3])
-    label = "".join(c if c.isprintable() else " " for c in label)[:110]
-    if len(changed) > 3:
-        label += f" +{len(changed)-3}"
-    if event.action != "completed":
-        label = event.action.capitalize() + " | " + label
-    actor = ACTORS[event.host]
-    # Publish both snapshots in one ref update. A manual record wins any race.
-    parent = h.tip
-    if not parent:
-        parent = create(line("rev-parse", "HEAD^{tree}"), "",
-                        document("base", "Initial HEAD", head=h.head))
-    start = create(before, parent, document("start", label, actor, head=h.head))
-    task = create(after, start, document("task", label, actor, head=h.head,
-                                        turn=pending["turn"], automatic=True,
-                                        provider=event.host, outcome=event.action))
+    changed = paths("diff", "--name-only", "--no-renames", before, after)
+    plan = groups(batch, changed, after)
+    # Compose each delta on its predecessor so export/undo isolate that writer.
+    pieces = []
+    tree = before
+    try:
+        for key, updates in plan or []:
+            next_tree = overlay(tree, updates)
+            if tree != next_tree:
+                pieces.append((key, tree, next_tree))
+            tree = next_tree
+    except Stop:
+        tree = None
+    if tree != after:
+        pieces = [("mixed", before, after)]
+    parent = h.tip or create(line("rev-parse", batch["head"] + "^{tree}"), "",
+                             document("base", "Initial HEAD", head=batch["head"]))
+    for key, original, result in pieces:
+        member = batch["members"].get(key)
+        host = member["host"] if member else None
+        actor = ACTORS[host] if host else ("Mixed" if key == "mixed" else "Unverified")
+        outcome = member.get("outcome", "interrupted") if member else "unverified"
+        if not member and len(batch["members"]) == 1:
+            outcome = next(iter(batch["members"].values())).get("outcome", "interrupted")
+        names = paths("diff", "--name-only", "--no-renames", original, result)
+        label = ", ".join(Path(p).name for p in sorted(names)[:3])
+        label = "".join(c if c.isprintable() else " " for c in label)[:110].strip() or "Change"
+        if outcome != "completed":
+            label = outcome.capitalize() + " | " + label
+        linked = [oid for oid, files in commits.items() if files & names]
+        start = create(original, parent, document("start", label, actor, head=batch["head"]))
+        parent = create(result, start, document(
+            "task", label, actor, turn=key, automatic=True, provider=host, head=h.head,
+            outcome=outcome, commits=linked, uncertain=not member, recovered=recovered,
+            window=batch["id"], evidence="verified-edit" if member else key,
+            participants=sorted({m["host"] for m in batch["members"].values()})))
     h.check()
-    git("update-ref", h.ref, task, h.tip or "0" * len(task))
+    require(current_tree(h, batch)[0] == after, "Files changed while recording.")
+    git("update-ref", h.ref, parent, h.tip or "0" * len(parent))
+    batch["published"] = parent
+    batch["verified"] = [batch["members"][key]["host"] for key, _, _ in pieces if key in batch["members"]]
     return "captured"
 
 
@@ -101,67 +164,162 @@ def permitted(host, cwd, scope):
     return any(cwd.is_relative_to(folder) for folder in (scope or []))
 
 
-def advance(event, state):
-    pending = read_json(state)
-    now = time.time()
-    expired = bool(pending and now - pending["time"] > TTL)
-    if expired:
-        state.unlink(missing_ok=True)
-        pending = {}
+def archive(state, batch, reason):
+    # A changed branch or rewritten HEAD must not cause a second branch's
+    # changes to be attributed to the original writer.
+    batch["blocked"] = reason
+    file = state.with_suffix("." + batch["id"] + ".pending")
+    atomic(file, batch)
+    state.unlink(missing_ok=True)
 
+
+def seal(h, state, batch, recovered=False):
+    result = finish(h, batch, recovered)
+    if result in ("head-changed", "branch-changed"):
+        archive(state, batch, result)
+    else:
+        close_window(state, batch)
+    if result == "captured":
+        for host in set(batch["verified"]):
+            save_health(Path.cwd(), host, "captured")
+    return result
+
+
+def advance(event, state):
+    batch = read_json(state)
+    now = time.time()
     key = event.session
+    if not batch and event.action != "begin":
+        return "no-start"
+    h = History()
+    if batch and not batch.get("id"):
+        # Carry an old v0.3 baseline forward without treating old labels as proof.
+        batch.update(id=digest(batch["tree"], batch["time"])[:16], sessions={}, members={},
+                     calls={}, writes={}, ambiguous={})
+        git("update-ref", pin(batch), batch["tree"])
+        archive(state, batch, "legacy")
+        batch = {}
+    previous = batch.get("sessions", {}).get(key)
+    turn = batch.get("members", {}).get(previous, {}).get("turn")
+    expired = bool(batch and now - batch["time"] > TTL)
+    rollover = event.action == "begin" and turn and event.turn and event.turn != turn
+    if batch and (expired or (rollover and len(batch["sessions"]) == 1)):
+        seal(h, state, batch, recovered=True)
+        h = History()
+        batch = {}
+        if event.action != "begin":
+            return "timeout"
     if event.action == "begin":
-        if not pending:
-            h = History()
+        if not batch:
             if h.open:
                 return "manual-active"
-            snapshot = begin(h, event.turn or digest(key, now))
-            snapshot["sessions"] = {key: event.turn}
-            atomic(state, snapshot)
-            return "started-after-timeout" if expired else "started"
-        sessions = pending["sessions"]
-        if key in sessions:
-            previous = sessions[key]
-            if not event.turn or not previous or event.turn == previous:
-                return "in-progress"
-            # A new turn appeared before the previous stop. Drop the ambiguous
-            # interval, then allow the next completed turn to start afresh.
-        sessions[key] = event.turn
-        pending["mixed"] = True
-        atomic(state, pending)
-        return "overlap"
+            batch = window(h, event.turn or digest(key, now))
+        if batch["ref"] != h.ref:
+            return "branch-changed"
+        sessions = batch["sessions"]
+        if rollover and key in sessions:
+            batch["members"][sessions.pop(key)]["outcome"] = "interrupted"
+        new_member = key not in sessions
+        if new_member:
+            owner = digest(key, event.turn, now)
+            sessions[key] = owner
+            batch["members"][owner] = dict(host=event.host, turn=event.turn)
+        observe(batch, event, sessions[key], eligible)
+        atomic(state, batch)
+        return "parallel" if len(sessions) > 1 else "started" if new_member else "in-progress"
 
-    if not pending or key not in pending["sessions"]:
-        return "timeout" if expired else "no-start"
-    started = pending["sessions"][key]
-    if started and event.turn and started != event.turn:
+    if not batch or key not in batch["sessions"]:
+        return "no-start"
+    owner = batch["sessions"][key]
+    member = batch["members"][owner]
+    if member["turn"] and event.turn and member["turn"] != event.turn:
         return "turn-mismatch"
-    del pending["sessions"][key]
-    if pending["sessions"]:
-        atomic(state, pending)
-        return "overlap"
-    state.unlink(missing_ok=True)
-    if pending.get("mixed"):
-        return "overlap"
-    h = History()
-    if h.open:
-        return "manual-active"
-    return finish(h, pending, event)
+    if event.action == "edit":
+        if batch["ref"] != h.ref:
+            return "branch-changed"
+        observe(batch, event, owner, eligible)
+        atomic(state, batch)
+        return "edit-observed"
+    member["outcome"] = event.action
+    del batch["sessions"][key]
+    if batch["sessions"]:
+        atomic(state, batch)
+        return "waiting"
+    result = seal(h, state, batch)
+    if result == "captured" and event.host not in batch["verified"]:
+        return "unverified"
+    return result
+
+
+def recover(h, args):
+    root = Path.cwd()
+    state = STATE / (digest(str(root)) + ".json")
+    if not STATE.exists():
+        print("No pending windows.")
+        return
+    with state.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        h.check()
+        windows = [(p, read_json(p)) for p in [state, *sorted(STATE.glob(state.stem + ".*.pending"))]
+                   if p.exists()]
+        if args.cmd == "pending":
+            if not windows:
+                print("No pending windows.")
+            for path, batch in windows:
+                if "id" not in batch:
+                    print("Pending v0.3 window. Run the upgraded hooks once to migrate it.")
+                    continue
+                hosts = sorted({ACTORS[m["host"]] for m in batch["members"].values()})
+                print(batch["id"], batch.get("blocked", "unfinished"), batch["ref"],
+                      ", ".join(hosts) or "unknown", time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(batch["time"])))
+                if batch["ref"] == h.ref and commits_between(batch["head"], h.head) is not None:
+                    tree, _ = current_tree(h, batch)
+                    emit(git("diff", "--stat", "--no-ext-diff", "--no-textconv", batch["tree"], tree))
+            return
+        matches = [(p,b) for p,b in windows if b.get("id") == args.id]
+        require(len(matches) == 1, "Choose the exact window ID from pending.")
+        path, batch = matches[0]
+        require(not h.open, "Finish the manual task first.")
+        print("Selected window", args.id, args.mode, "after all writers stop.")
+        if args.mode == "discard":
+            code = digest(batch, args.mode, h.ref, h.tip, h.head)[:20]
+            print("Close this window only. All files and commits stay in place.")
+        else:
+            require(h.ref == batch["ref"] and h.tip == batch["tip"],
+                    "Branch or history changed. Review the original branch before recovery.")
+            require(commits_between(batch["head"], h.head) is not None, "Commit ancestry changed.")
+            tree, extra = current_tree(h, batch)
+            if args.mode == "restore":
+                require(h.head == batch["head"], "HEAD moved. Save and preview undo instead.")
+                if h.change(args, dict(tree=batch["tree"], extra=extra, window=batch)):
+                    close_window(path, batch)
+                return
+            emit(diff(batch["tree"], tree))
+            code = digest(batch, args.mode, h.head, tree, git("ls-files","--stage","-z").hex())[:20]
+        if not args.apply:
+            print("Preview only. To apply, repeat with --apply", code)
+            return
+        require(args.apply == code, "Stale recovery preview.")
+        if args.mode == "save":
+            result = finish(h, batch, recovered=True, expected=tree)
+            require(result in ("captured", "no-eligible-change"), result)
+            print(result, batch.get("published", "")[:12])
+        close_window(path, batch)
 
 
 def health_path(root, host):
     return STATE / (digest(str(root)) + "." + host + ".health.json")
 
 
-def remember(root, event, result):
+def save_health(root, host, result, event=None):
     # One fixed-size record per worktree and host. Do not save payloads,
     # exception messages, paths, tool arguments or user prompts.
-    path = health_path(root, event.host)
+    path = health_path(root, host)
     try:
         info = read_json(path)
         # Duplicate terminal deliveries have no pending start. Keep the first
         # outcome, but never coalesce distinct turns or missing Claude IDs.
-        if event.action != "begin" and event.turn:
+        if event and event.action not in ("begin", "edit") and event.turn:
             key = digest(event.session, event.turn)
             if result == "no-start" and info.get("last_stop") == key:
                 return
@@ -170,7 +328,7 @@ def remember(root, event, result):
         info.update(event=now, result=result)
         if result == "captured":
             info["capture"] = now
-        elif result not in ("started", "in-progress", "no-eligible-change"):
+        elif result not in ("started", "in-progress", "no-eligible-change", "parallel", "waiting", "edit-observed", "unverified"):
             info.update(skip=now, reason=result)
         atomic(path, info)
     except (OSError, ValueError, AttributeError):
@@ -197,6 +355,6 @@ def record(event, legacy=False):
         try:
             outcome = advance(event, state)
         except Exception:
-            remember(root, event, "record-error")
+            save_health(root, event.host, "record-error", event)
             raise
-        remember(root, event, outcome)
+        save_health(root, event.host, outcome, event)

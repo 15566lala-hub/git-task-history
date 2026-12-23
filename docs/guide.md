@@ -1,4 +1,4 @@
-# Git Task History v0.3 guide
+# Git Task History v0.4 guide
 
 [Home](../README.md) · [简体中文](guide.zh-CN.md)
 
@@ -39,9 +39,9 @@ Repeat `--host` with `codex`, `claude` or `cursor` as needed. Without `--trust`,
 | [Cursor Agent](https://cursor.com/docs/agent/hooks) | `~/.cursor/hooks.json` | Prompt submission to agent stop in a single-root workspace. Tab completions are outside this integration. |
 
 - Custom `CODEX_HOME` and `CLAUDE_CONFIG_DIR` are respected. The shared folder policy and pending windows live under `~/.local/state/git-task-history`. Explicit Codex trust denials take precedence. Use local sessions with command hooks in trusted projects. Cloud agents are outside this setup.
-- Open the target directly. Both the current directory and the Git root must be in scope. For missing records, check branch, worktree, hook trust, supported events and trusted paths. Unobserved tools, branch changes, commits during capture, host crashes and timeouts can miss edits.
+- Open the target directly. Both the current directory and the Git root must be in scope. For missing records, check branch, worktree, hook trust, supported events and trusted paths. Unobserved tools, branch changes, rewritten commits, host crashes and timeouts can miss edits.
 - Each turn gets a filename label. Capture includes tracked working files and eligible new non-ignored source and documentation files up to 1 MiB each. Name filters cannot detect secrets inside files. Use manual mode for existing untracked files.
-- Detected overlapping sessions, manual tasks and competing history updates can skip capture. Abandoned windows expire after 12 hours. Avoid simultaneous manual edits. The recorder cannot distinguish unobserved writers within one turn.
+- After upgrading, rerun install and approve the new edit hooks. Leave other writers idle during any rollback or recovery.
 
 ## Run it yourself
 
@@ -77,8 +77,8 @@ Review the diff. Repeat the same command with the code printed by the preview, f
 
 - Working copies of tracked files are included. For an existing untracked file, use `gth start "Retry limit" --actor "Human" --include src/retry.ts`. For a newly created file, use `gth finish --include src/new.ts`. Repeat the option for each path, relative to the project root. Included files remain in scope while present in the latest snapshot. Ignored untracked files are excluded.
 - To compare alternatives, record A, restore its start snapshot, then record B. For different starting states, compare shows each patch separately. To reuse an exported patch, run `git apply --check retry.patch` on the intended base first. Earlier changes may be required.
-- History is local to the worktree and branch in `refs/worktree/task-history/`. Finish before committing or switching branches. Snapshots retain file contents in Git's object store. Removing the Skill leaves the history in place.
-- Attribution uses the declared actor for all captured edits in a window. It cannot distinguish concurrent writers or reconstruct unrecorded authors. Use one writer at a time. Unrecorded lines show `unknown`. Undo and restore appear as their own changes.
+- History is local to the worktree and branch in `refs/worktree/task-history/`. Finish manual tasks before committing. End all tasks before switching branches. Snapshots retain file contents in Git's object store. Removing the Skill leaves the history in place.
+- Manual windows use the declared actor for all included edits. Use one writer at a time in manual mode.
 - Use a regular checkout. Sparse checkouts, submodules and unresolved merges are unsupported.
 
 ## Timeline, search and file selection
@@ -101,4 +101,31 @@ auto_history doctor
 - `gth search login` checks the original label, title, note, paths, symbols and changed lines. Filters combine using case-insensitive substrings. Dates include both endpoints in local time. File, symbol and code filters must match in the same file. Totals cover text lines across the entire task, with binaries counted separately.
 - Symbols come from common declarations and Git hunk headings. Verify guesses against the patch. Summaries are computed on demand. The agent can explain intent at query time. Titles and notes live in local Git refs and preserve task IDs. Pass an empty string to clear a field.
 - Repeat `--path` for exact root-relative files. Include both paths for a rename. Select the same files when applying. Conflicts stop the operation. Omitting paths reverses the whole task.
-- `auto_history doctor` reports registration, scope, last event, last capture and recent skip reason by worktree and host since v0.3. Missing events cannot establish host approval. Commits, branch switches and concurrent edits can skip attribution. Events outside trusted scope leave no diagnostics.
+- `auto_history doctor` reports registration, scope, last event, last capture and recent skip reason by worktree and host since v0.3. Missing events cannot establish host approval. Check pending windows after a crash or branch switch. Events outside trusted scope leave no diagnostics.
+
+## v0.4 commits, overlapping sessions and recovery
+
+Use the shortcuts above. Choose the relevant example, substitute real IDs and review each plan before running the matching apply command.
+
+```sh
+gth search --commit abc1234 --json
+gth pending
+gth recover WINDOW_ID save
+gth recover WINDOW_ID save --apply PREVIEW_CODE
+gth list
+gth redo UNDO_ID
+gth redo UNDO_ID --apply PREVIEW_CODE
+```
+
+### Interpreting authorship
+
+- Overlapping turns in one worktree publish together after the last turn. The recorder checks reported edits against actual file versions using Codex patch and Claude Code edit events (`PreToolUse` and `PostToolUse`) and Cursor `afterFileEdit`. Sequential edits within a file can be separated when replayable. Task order may differ from commit order.
+- `Mixed` signals conflicting or overlapping evidence. `Unverified` means no reliable file event. Shell writes, unsupported patches, formatters, files over 1 MiB and manual edits can all be uncertain. Use the manual workflow for explicit human attribution. After personally reviewing a whole unverified patch, you can use `gth annotate ID --human` to label it as your own. The original evidence remains intact.
+- Undo blocks uncertain records by default. Review `gth export ID`, then explicitly authorize `gth undo ID --allow-uncertain` for a preview and retain the flag on apply. Never assume a mixed patch belongs entirely to one agent.
+- Automatic recording links ordinary sequential commits on one branch by changed paths. Use at least seven hex digits. Related commits can include someone else's staged edits. Tasks reflect net changes, so edits canceled within a turn can disappear. Merges, rewritten history and branch switches can park a window.
+
+### Recovery and redo
+
+- `pending` lists windows and available change statistics for this worktree. An unfinished window can still be active. Stop all writers first. A new turn in the same session or the next event after 12 hours can seal an interrupted window. Check timeline JSON for `recovered`.
+- `recover WINDOW_ID save` previews and records the current net change from the baseline, potentially including later edits. Unverified changes remain separate. Substitute `discard` to stop tracking and keep files, or `restore` to return files to the baseline, potentially removing new files or later work. Branch, history and HEAD checks can block recovery. For committed work save first and undo the task. Inspect parked windows on their original branch.
+- Use the `[undo]` operation ID from `gth list` for redo. It reverses the actual undo delta, including any file selection, keeping later mergeable edits. Conflicts, staged changes to affected files, stale previews and duplicate redos stop the operation. Both undo and redo preserve HEAD and commit history and create a `[before]` snapshot on apply.

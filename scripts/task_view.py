@@ -13,6 +13,7 @@ def commands(sub):
         p.add_argument("query", nargs="?", help="Literal text in title, note, file, symbol or changed line")
         for key in ("actor", "path", "text", "function", "code", "added", "removed"):
             p.add_argument("--" + key, help="Case-insensitive substring")
+        p.add_argument("--commit", help="Linked commit ID or prefix (at least seven hex digits)")
         for key in ("since", "until"):
             p.add_argument("--" + key, type=date.fromisoformat, metavar="YYYY-MM-DD")
         p.add_argument("--limit", type=int, default=20, help="Maximum matches, 0 for all")
@@ -21,6 +22,7 @@ def commands(sub):
     p.add_argument("id")
     p.add_argument("--title")
     p.add_argument("--note")
+    p.add_argument("--human", action="store_true", help="Confirm a reviewed unverified task as your own edits")
 
 
 def annotation(oid):
@@ -33,8 +35,11 @@ def annotation(oid):
 def annotate(h, args):
     oid = h.resolve(args.id)
     require(meta(oid)["kind"] == "task", "Choose a finished task.")
-    require(args.title is not None or args.note is not None, "Provide --title or --note.")
+    require(args.title is not None or args.note is not None or args.human, "Provide --title, --note or --human.")
     ref, old, data = annotation(oid)
+    if args.human:
+        require(meta(oid).get("evidence") == "unverified", "Only an unverified task can be marked human.")
+        data["human"] = True
     for key, size in (("title", 160), ("note", 1000)):
         value = getattr(args, key)
         if value is not None:
@@ -95,6 +100,9 @@ def stats(oid):
 
 def describe(oid, stamp, doc, args):
     _, _, labels = annotation(oid)
+    actor = "Human" if labels.get("human") else doc["actor"]
+    if not contains(args.actor, actor):
+        return None
     texts = [doc["task"], labels.get("title", ""), labels.get("note", "")]
     if not contains(args.text, *texts):
         return None
@@ -140,7 +148,10 @@ def describe(oid, stamp, doc, args):
             title += f" +{len(files)-3}"
     elif symbols and not labels.get("title"):
         title += " · " + ", ".join(symbols[:4])
-    return dict(id=oid, time=stamp.isoformat(timespec="seconds"), actor=doc["actor"],
+    return dict(id=oid, time=stamp.isoformat(timespec="seconds"), actor=actor, recorded_actor=doc["actor"],
+                commits=doc.get("commits", []), evidence=doc.get("evidence", "declared"),
+                recovered=doc.get("recovered", False), uncertain=doc.get("uncertain", False),
+                participants=doc.get("participants", []),
                 summary=title, note=texts[2], label=doc["task"], files=files, matched=hits,
                 symbols=symbols, added=plus, removed=minus, binary=binary,
                 outcome=doc.get("outcome", "completed"))
@@ -153,6 +164,8 @@ def clean(value):
 def show(h, args):
     require(args.limit >= 0, "Use a nonnegative limit.")
     require(not args.since or not args.until or args.since <= args.until, "Invalid date range.")
+    if args.commit:
+        require(re.fullmatch("[a-fA-F0-9]{7,64}", args.commit), "Provide at least seven hex digits.")
     results = []
     if h.tip:
         entries = line("log", "--first-parent", "--no-notes", "--no-show-signature", "--no-color",
@@ -165,7 +178,7 @@ def show(h, args):
             if (args.since and stamp.date() < args.since) or (args.until and stamp.date() > args.until):
                 continue
             doc = meta(oid)
-            if not contains(args.actor, doc["actor"]):
+            if args.commit and not any(c.startswith(args.commit.lower()) for c in doc.get("commits", [])):
                 continue
             item = describe(oid, stamp, doc, args)
             if item:
@@ -181,6 +194,12 @@ def show(h, args):
         print(item["id"][:12], item["time"], clean(item["actor"]), item["outcome"])
         print("  ", clean(item["summary"]), f"({len(item['files'])} files, "
               f"+{item['added']} -{item['removed']}, {item['binary']} binary)")
+        if item["commits"]:
+            print("   Related commits", " ".join(c[:12] for c in item["commits"]))
+        if item["recovered"]:
+            print("   Recovered from an unfinished window")
+        if item["uncertain"]:
+            print("   Review attribution before undo.")
         if item["note"]:
             print("  ", clean(item["note"]))
         if item["matched"] != item["files"]:

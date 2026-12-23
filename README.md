@@ -1,4 +1,4 @@
-# Git Task History
+# Git Task History · v0.4
 
 **English** · [简体中文](README.zh-CN.md) · [Quick start](#quick-start) · [Usage guide](docs/guide.md) · [MIT](LICENSE)
 
@@ -38,6 +38,8 @@ python3 -I -B "$skill/scripts/auto.py" install
 
 </details>
 
+**Upgrading from v0.3?** Update the Skill and rerun `scripts/auto.py install` in your project. Review the new edit hooks and restart your sessions. Existing snapshots stay readable.
+
 ## What to ask
 
 | Goal | Example request |
@@ -45,13 +47,21 @@ python3 -I -B "$skill/scripts/auto.py" install
 | See a timeline | Show today’s tasks across all three tools, with files and line counts. |
 | Trace a change | Which task removed `retryLimit` from `src/login.ts`? Show the patch. |
 | Undo selected files | Preview undoing only `src/login.ts` and `src/retry.ts` from that task. |
+| Follow a commit | Which recorded tasks touched the files in commit `abc1234`? |
+| Redo an undo | Preview reapplying just the files I undid last time. |
+| Recover after a crash | Show unfinished windows and preview saving the changes. Leave my files in place. |
+| Check authorship | Separate confirmed tool edits from mixed and unverified changes. |
 | Reuse a change | Export that task as a patch and check what it depends on. |
 | Compare approaches | Compare the Claude and Codex implementations and check whether they started from the same snapshot. |
 | Label a task | Name this task “Login retries” and add a note to review the timeout. |
 | Diagnose a gap | Check the last successful capture for each tool and explain any skipped events. |
 
-History is shared on the **same Git worktree and branch**. Let one task finish before starting the next. Overlapping sessions, a commit or a branch switch during a task can prevent recording.
+## When work overlaps
 
-Undo shows a preview before applying changes. It keeps later edits that merge cleanly and stops on conflicts or staged changes to affected files. To recover an earlier state, ask to preview a snapshot restore.
+History is shared on the **same Git worktree and branch**. Overlapping turns are grouped until the last one finishes. The recorder checks reported edits against file contents, including consecutive changes to one file. Conflicting evidence appears as **Mixed**. Changes without a matching edit event, including shell writes or possible manual edits, can appear as **Unverified**. Review the patch before claiming authorship.
+
+Automatic tasks can link to ordinary commits on the same branch. Undo and redo change the working files without rewriting those commits. After a crash, stop all writers and ask for pending changes before choosing to save, restore or close the window.
+
+Undo and redo show a preview before applying changes. They keep later edits that merge cleanly and stop on conflicts or staged changes to affected files. To recover an earlier state, ask to preview a snapshot restore.
 
 [See commands, supported hooks and recovery steps →](docs/guide.md)

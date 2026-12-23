@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Git Task History v0.3.0. Local hooks for macOS and Linux, Python 3.11+."""
+"""Git Task History v0.4.0. Local hooks for macOS and Linux, Python 3.11+."""
 import argparse
 from datetime import datetime
 import json
@@ -132,8 +132,8 @@ def configured(host, config, policy):
 
 
 HINTS = {
-    "head-changed": "HEAD moved during capture. Finish before committing.",
-    "branch-changed": "Branch changed. Finish before switching branches.",
+    "head-changed": "Nonlinear HEAD change. Check pending on the original branch.",
+    "branch-changed": "Branch changed. Check pending on the original branch.",
     "history-changed": "History moved during capture. Check manual operations.",
     "manual-active": "Finish or cancel the manual task.",
     "overlap": "Overlapping turns. Retry in separate worktrees.",
@@ -154,12 +154,16 @@ def stamp(value):
 def doctor(options):
     root = Path(line("rev-parse", "--show-toplevel")).resolve()
     policy = parse(current(POLICY))
-    print("Git Task History v0.3.0 |", root)
+    print("Git Task History v0.4.0 |", root)
     print("Configuration and observed events only. Verify hook approval in each client.")
     pending = read_json(STATE / (digest(str(root)) + ".json"))
     if pending:
         age = datetime.now().timestamp() - pending["time"]
-        print("Pending window:", "expired" if age > TTL else "overlap" if pending.get("mixed") else "active")
+        print("Pending window:", pending.get("id", "legacy"), "expired" if age > TTL else
+              "parallel" if len(pending.get("sessions", {})) > 1 else "unfinished", "Use history.py pending.")
+    parked = list(STATE.glob(digest(str(root)) + ".*.pending"))
+    if parked:
+        print("Parked windows:", len(parked), "Use history.py pending.")
     for host in selected(options, policy):
         try:
             config = parse(current(FILES[host]))
