@@ -1,0 +1,33 @@
+name: Feature request / 功能建议
+description: Suggest a workflow or a new recording adapter. / 提出使用场景或新工具适配需求。
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or Chinese is welcome. Please use fictional examples.
+        中英文均可，请使用虚构示例。
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do? / 你想完成什么操作？
+      description: Describe where the current workflow gets in the way. / 说明目前的使用流程卡在哪里。
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired result / 期望结果
+      description: Give an example request to your agent and the result you would expect. / 举例说明你想对 AI 说什么，以及希望它如何处理。
+    validations:
+      required: true
+  - type: input
+    id: integration
+    attributes:
+      label: Client and platform / 工具与平台
+      description: For a new adapter, include a public link to its hook or plugin documentation. / 如需适配新工具，可附公开的 Hook 或插件文档链接。
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Current workaround / 目前的替代做法

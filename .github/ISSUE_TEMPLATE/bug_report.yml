@@ -1,0 +1,67 @@
+name: Bug report / 问题反馈
+description: Report an issue with recording, history, extraction or recovery. / 反馈记录、追溯、提取或恢复问题。
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or Chinese is welcome. Use a small example and remove private paths, prompts, credentials and project code.
+        中英文均可。请使用最小示例，删去私人路径、提示词、凭据和项目源码。
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit / 版本或提交
+      placeholder: "v0.6.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Operating system / 操作系统
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Other / 其他
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: Agent and environment / 工具与环境
+      description: Include the client name, Python and Git versions if known. / 可填写工具名称、Python 和 Git 版本。
+      placeholder: "My agent, Python 3.12, Git 2.46"
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Recording mode / 记录方式
+      options:
+        - Portable agent workflow / AI 代管快照
+        - Built-in hooks or plugin / 内置自动记录
+        - Generic events / 通用事件接入
+        - Manual CLI / 手动命令行
+        - Unknown / 不确定
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      description: Include relevant branch changes, staged edits and concurrent tools. / 如有切换分支、暂存或多工具并发，请一并说明。
+      placeholder: |
+        1. Start in a new Git project with one commit.
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior / 预期结果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior / 实际结果
+      description: Include a redacted error or the last capture status if useful. / 可附脱敏报错或最近一次记录状态。
+    validations:
+      required: true

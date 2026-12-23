@@ -1,16 +1,16 @@
 # Git Task History
 
-**简体中文** · [English](README.md) · [快速安装](#快速安装) · [使用指南](docs/guide.zh-CN.md) · [MIT 许可证](LICENSE)
+**简体中文** · [English](README.md) · [快速安装](#快速安装) · [使用指南](docs/guide.zh-CN.md) · [v0.6.0](https://github.com/15566lala-hub/git-task-history/releases/tag/v0.6.0) · [MIT 许可证](LICENSE)
 
-**同一个文件改了四次，只想撤销 AI 改的其中一次？**
+**同一个文件改了三次，只想撤销 AI 改的其中一次？**
 
 Git Task History 让不同 AI 编程工具共用一份本地 Git 历史。只要 AI 能读项目说明、在同一工作树里运行 Python 和 Git，就能按任务记录、追溯、撤销和提取改动。代码还没提交也能用。
 
-> 「把 Claude 在 `login.py` 里改的重试次数撤销。保留 Cursor 改的错误提示、我写的按钮文案和 Codex 调整的超时时间。先给我看差异。」
+> 「只撤销 DSH 在 `login.py` 里改的重试次数。保留我写的按钮文案和 ZCode 调整的超时时间。先给我看差异。」
 
-![按任务撤销演示。重试次数从 3 恢复到 1，错误提示、按钮文案和超时时间保持不变。](assets/selective-undo.gif)
+![预览并撤销 DSH 修改。重试次数从 3 恢复到 1，按钮仍显示 Sign in，超时仍为 10。](assets/undo-by-task.gif)
 
-*这段 15 秒演示里，重试次数从 3 恢复到 1，另外三处修改保持不变。演示使用真实 Git 操作和模拟的工具事件，终端里的 [gth 是快捷命令](docs/guide.zh-CN.md)。*
+*15 秒演示根据三平台上的真实 Git 操作绘制，工具事件由测试程序模拟。还可以看[终端演示](assets/selective-undo.gif)，了解如何用命令行撤销任务。*
 
 ## 快速安装
 
@@ -82,4 +82,4 @@ if ($LASTEXITCODE -eq 0) { python.exe -I -B -X utf8 "$skill/scripts/auto.py" ins
 - 撤销会保留能自动合并的后续修改。遇到冲突，或目标文件有暂存修改时，操作会停止。已有提交保持不变。
 - 需求分组由你确认。即使补丁能顺利应用，也可能缺少其他依赖。排查 Bug 时，可以用你信任的项目测试验证候选任务。
 
-[完整命令、恢复与卸载](docs/guide.zh-CN.md) · [反馈问题](https://github.com/15566lala-hub/git-task-history/issues)
+[完整命令、恢复与卸载](docs/guide.zh-CN.md) · [反馈问题或建议](https://github.com/15566lala-hub/git-task-history/issues/new/choose)

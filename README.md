@@ -1,16 +1,16 @@
 # Git Task History
 
-**English** · [简体中文](README.zh-CN.md) · [Quick start](#quick-start) · [Guide](docs/guide.md) · [MIT](LICENSE)
+**English** · [简体中文](README.zh-CN.md) · [Quick start](#quick-start) · [Guide](docs/guide.md) · [v0.6.0](https://github.com/15566lala-hub/git-task-history/releases/tag/v0.6.0) · [MIT](LICENSE)
 
 **Undo one AI task, even when later edits are in the same file.**
 
 Share local Git history across coding agents. Any agent that can read instructions and run Python and Git in the same checkout can record, trace, undo and extract tasks, even before you commit.
 
-> “In `login.py`, undo Claude’s retry change. Keep Cursor’s error message, my button label and Codex’s timeout. Show me the diff first.”
+> “Undo just the DSH retry change in `login.py`. Keep my button label and ZCode’s timeout. Show me the diff first.”
 
-![Selective undo in login.py. The retry limit returns from 3 to 1 while the error message, button label and timeout stay unchanged.](assets/selective-undo.gif)
+![The preview reverses the DSH change from 3 retries to 1. The Sign in label and the 10-second timeout stay in place.](assets/undo-by-task.gif)
 
-*In this 15-second demo, the retry limit goes from 3 back to 1. The other three edits stay in place. It uses real Git operations, simulated agent events and the [gth shortcut](docs/guide.md).*
+*This 15-second animation illustrates real Git operations tested on three platforms with simulated agent events. See the [terminal walkthrough](assets/selective-undo.gif) for the command-line version.*
 
 ## Quick start
 
@@ -82,4 +82,4 @@ if ($LASTEXITCODE -eq 0) { python.exe -I -B -X utf8 "$skill/scripts/auto.py" ins
 - Undo preserves later edits that merge cleanly. It stops on conflicts or staged changes to affected files. It leaves commit history intact.
 - Review suggested feature groups before applying them. A patch that applies cleanly can still need other code. Use a trusted project test to check a suspected regression.
 
-[Commands, recovery and uninstall](docs/guide.md) · [Report an issue](https://github.com/15566lala-hub/git-task-history/issues)
+[Commands, recovery and uninstall](docs/guide.md) · [Report a bug or request a feature](https://github.com/15566lala-hub/git-task-history/issues/new/choose)
