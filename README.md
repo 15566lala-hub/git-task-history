@@ -16,22 +16,29 @@ Share local Git history across coding agents. Any agent that can read instructio
 
 You need **Python 3.11+** and **Git 2.43+** on Windows, macOS or Linux. Recording runs locally without an extra API key.
 
-Open a trusted project with at least one commit on a named branch. Send this to your coding agent once.
+**Install once** with the [Skills CLI](https://skills.sh/docs/cli) and Node.js 22.20+. This example installs for Claude Code, Codex and Cursor in your user account. Keep `-g` to avoid adding Skill files to your project. Omit `-a claude-code codex cursor -y` to choose clients interactively. If you already cloned the Skill, [update that copy](docs/guide.md#upgrade-and-verify) instead.
+
+```sh
+npx skills add 15566lala-hub/git-task-history -g -a claude-code codex cursor -y
+```
+
+**Start a new session** in a trusted Git project with at least one commit on a named branch. Installation alone leaves automatic recording off. Send this to your agent once.
 
 ```text
-Install the full https://github.com/15566lala-hub/git-task-history repo in ~/.agents/skills/git-task-history.
-Fast-forward only if already installed. Read SKILL.md and run scripts/history.py context in this project.
-For built-in adapters, run scripts/auto.py install --host KEY for this client and scripts/auto.py status.
-Choose KEY from claude, codex, cursor, dsh or zcode.
-Otherwise manage each coding task in this session using the portable workflow. Tell me which mode is active.
+Read the installed git-task-history SKILL.md and run scripts/history.py context here.
+Enable automatic recording for this client and this project only if supported.
+Otherwise record my coding tasks in this session using the portable workflow.
+Tell me which mode is active and whether I need to restart.
 ```
+
+Using another agent? Point it at `~/.agents/skills/git-task-history/SKILL.md`. The Git install below also works without Node.js.
 
 **Portable recording** lets the agent take snapshots around an edit. If your client does not discover Skills, point it to the installed `SKILL.md`. For future sessions, add the output of `scripts/auto.py instructions` to your client's persistent instructions. Recording depends on the agent following them.
 
 **Automatic recording** has built-in adapters for Claude Code, Codex, Cursor Agent, DeepSeek Harness (DSH) and ZCode. Review the hooks or plugin and restart the client. Other tools can use the [generic event protocol](docs/guide.md).
 
 <details>
-<summary>Install from a terminal instead</summary>
+<summary>Install with Git instead (no Node.js required)</summary>
 
 These commands configure all detected adapters. For portable recording, clone the repository and skip the final Python command.
 

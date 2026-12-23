@@ -16,22 +16,28 @@ Git Task History 让不同 AI 编程工具共用一份本地 Git 历史。只要
 
 支持 Windows、macOS 和 Linux，需要 **Python 3.11+** 和 **Git 2.43+**。记录功能在本地运行，无需额外的 API Key。
 
-打开一个你信任的 Git 项目，确保已有至少一次提交，且当前位于一个分支上。把下面这段话发给 AI 编程工具一次即可。
+**一次安装**。使用 [Skills CLI](https://skills.sh/docs/cli) 需要 Node.js 22.20+。以下命令为当前用户的 Claude Code、Codex 和 Cursor 安装 Skill。保留 `-g`，避免在项目里新增 Skill 文件。想自己选客户端，去掉 `-a claude-code codex cursor -y`。已用 Git 克隆的用户请[按原方式升级](docs/guide.zh-CN.md#升级与验证)。
+
+```sh
+npx skills add 15566lala-hub/git-task-history -g -a claude-code codex cursor -y
+```
+
+**开启记录**。安装本身不会开启自动记录。在可信的 Git 项目里新开会话，确认当前分支已有至少一次提交，把下面这段话发给 AI。
 
 ```text
-请将 https://github.com/15566lala-hub/git-task-history 完整安装到 ~/.agents/skills/git-task-history。
-已有安装只做快进更新。读取其中的 SKILL.md，在当前项目运行 scripts/history.py context。
-如果当前工具有内置适配，运行 scripts/auto.py install --host KEY 和 scripts/auto.py status。
-KEY 仅选择与当前工具对应的 claude、codex、cursor、dsh 或 zcode。
-否则请在本会话按 Skill 说明代管每次编码任务的开始和结束。告诉我正在使用哪种方式。
+读取 git-task-history 安装目录中的 SKILL.md，在当前项目运行 scripts/history.py context。
+如果支持自动记录，只为当前工具和当前项目开启并检查配置。
+否则在本会话里按 Skill 说明代管我的编码任务。告诉我用了哪种方式，是否需要重启。
 ```
+
+其他 AI 工具也可以直接读取 `~/.agents/skills/git-task-history/SKILL.md`。没有 Node.js 时可用下方的 Git 安装方式。
 
 **通用模式**　AI 在修改前后代你记录快照。工具不识别 Skill 时，直接让它读取安装目录中的 `SKILL.md`。要在新会话中延续，可以把 `scripts/auto.py instructions` 输出的说明加入该工具的常驻规则。记录效果取决于 AI 是否遵循说明。
 
 **自动模式**　内置 Claude Code、Codex、Cursor Agent、DeepSeek Harness（DSH）和 ZCode 适配。审核 Hook 或插件后重启对应工具，支持的编辑会自动记录。其他工具也可以[接入通用事件接口](docs/guide.zh-CN.md)。
 
 <details>
-<summary>也可以在终端安装</summary>
+<summary>用 Git 安装（无需 Node.js）</summary>
 
 以下命令会为检测到的工具启用自动记录。只用通用模式时，完成克隆即可，跳过最后一条安装命令。
 

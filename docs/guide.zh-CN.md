@@ -11,9 +11,19 @@
 3. **延续到新会话**。运行 `scripts/auto.py instructions` 可打印简短的常驻规则，供你选择加入工具指令。脚本不会替你修改项目规则。AI 没有读取说明或忘记执行时，可能漏记。用 `gth list` 核对。
 4. **有自动记录时**。已有当前客户端自动适配的会话不要再手动包一层。其他工具的安装状态不能证明当前客户端已启用。命令行只能在脚本和项目位于同一执行环境时访问同一份历史。
 
-以下安装、升级与卸载步骤只在需要自动记录时使用。
-
 ## 升级与验证
+
+### Skills CLI
+
+全局安装后用 `npx skills list -g` 核对位置。共享目录通常为 `~/.agents/skills/git-task-history`。没加 `-g` 时请在项目的 `.agents/skills/` 下查找，按实际位置替换下方脚本路径。长期使用自动记录推荐全局安装。避免在同一路径混用 Git 克隆和 CLI 安装。
+
+- **升级**时先保存自行修改的文件，再按原来的范围和客户端重新执行[安装命令](../README.zh-CN.md#快速安装)，跳过下方 Git 拉取命令。
+- **验证**时在可信项目里按下方说明定义 Python 快捷命令，运行 `gth context`。自动记录按需启用。例如，运行 `auto_history install --host claude` 和 `auto_history status`，为当前项目配置 Claude Code 并检查状态。
+- **卸载**时先停用已启用的自动记录，例如 `auto_history uninstall --host claude`。再运行 `npx skills remove git-task-history -g`，核对要移除的客户端。项目级安装去掉 `-g`。
+
+### Git 克隆
+
+仅当 Skill 目录本身是此仓库的独立克隆且没有本地修改时，才运行以下 Git 升级命令。
 
 ### Windows PowerShell
 
@@ -23,8 +33,10 @@
 $skill = Join-Path $HOME '.agents/skills/git-task-history'
 function auto_history { python.exe -I -B -X utf8 "$skill/scripts/auto.py" @args }
 function gth { python.exe -I -B -X utf8 "$skill/scripts/history.py" @args }
-git -C $skill pull --ff-only
-if ($LASTEXITCODE -eq 0) { auto_history install }
+if (Test-Path -LiteralPath "$skill/.git") {
+    git -C $skill pull --ff-only
+    if ($LASTEXITCODE -eq 0) { auto_history install }
+}
 auto_history status
 gth list
 ```
@@ -37,13 +49,14 @@ gth list
 
 ```sh
 skill="$HOME/.agents/skills/git-task-history"
-git -C "$skill" pull --ff-only &&
+test -d "$skill/.git" && git -C "$skill" pull --ff-only &&
 python3 -I -B "$skill/scripts/auto.py" install
 ```
 
 安装器根据配置目录或命令检测工具，合并用户级 Hooks。Claude Code 还会获得指向同一份 Skill 的个人目录链接。遇到已有的其他同名 Skill、异常 JSON 或符号链接配置，先处理提示再重试。
 
 ```sh
+gth() { python3 -I -B "$HOME/.agents/skills/git-task-history/scripts/history.py" "$@"; }
 auto_history() { python3 -I -B "$HOME/.agents/skills/git-task-history/scripts/auto.py" "$@"; }
 auto_history status
 ```

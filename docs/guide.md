@@ -11,9 +11,19 @@ Keep the full Skill folder where the agent can read it and point it at `SKILL.md
 3. **Carry the workflow forward** with `scripts/auto.py instructions`. It prints a rule you can save in your client's instructions without changing any project rules itself. If the agent misses a step, a record may be missing. Verify with `gth list`.
 4. **When hooks are active** for the current client, avoid manual wrapping. A different client's registration does not cover this session. Scripts and the checkout must be accessible in the same execution environment.
 
-The installation steps below are for optional automatic recording.
-
 ## Upgrade and verify
+
+### Skills CLI
+
+For a global Skills CLI install, confirm the location with `npx skills list -g`. The shared directory is normally `~/.agents/skills/git-task-history`. For an install without `-g`, look under the project’s `.agents/skills/` and use its actual path. Prefer the global copy for persistent hooks. Avoid mixing a clone and a CLI install at the same path.
+
+- **Update** by rerunning the original [installation command](../README.md#quick-start) with the same scope and clients after saving any local edits. Skip the Git pull commands below.
+- **Check** from a trusted project using the Python shortcuts below. Run `gth context` to check access. Automatic recording is optional. For example, run `auto_history install --host claude` and `auto_history status` to configure Claude Code for this project.
+- **Remove** any hooks you enabled first, for example with `auto_history uninstall --host claude`. Then run `npx skills remove git-task-history -g` and review the selected clients. Omit `-g` for a project install.
+
+### Git clone
+
+Only use the following Git upgrade commands if the Skill directory is itself a clean clone of this repository.
 
 ### Windows PowerShell
 
@@ -23,8 +33,10 @@ Put Git and Python 3.11+ on the host PATH. Use local storage and forward slashes
 $skill = Join-Path $HOME '.agents/skills/git-task-history'
 function auto_history { python.exe -I -B -X utf8 "$skill/scripts/auto.py" @args }
 function gth { python.exe -I -B -X utf8 "$skill/scripts/history.py" @args }
-git -C $skill pull --ff-only
-if ($LASTEXITCODE -eq 0) { auto_history install }
+if (Test-Path -LiteralPath "$skill/.git") {
+    git -C $skill pull --ff-only
+    if ($LASTEXITCODE -eq 0) { auto_history install }
+}
 auto_history status
 gth list
 ```
@@ -37,13 +49,14 @@ Run from the root of the project you want to record. Existing snapshots stay in 
 
 ```sh
 skill="$HOME/.agents/skills/git-task-history"
-git -C "$skill" pull --ff-only &&
+test -d "$skill/.git" && git -C "$skill" pull --ff-only &&
 python3 -I -B "$skill/scripts/auto.py" install
 ```
 
 The installer detects tools by their config directories or executables, merges user hooks and links the shared Skill into Claude Code’s personal skills directory. Resolve any conflicting skill, malformed JSON or symlinked config before retrying.
 
 ```sh
+gth() { python3 -I -B "$HOME/.agents/skills/git-task-history/scripts/history.py" "$@"; }
 auto_history() { python3 -I -B "$HOME/.agents/skills/git-task-history/scripts/auto.py" "$@"; }
 auto_history status
 ```
