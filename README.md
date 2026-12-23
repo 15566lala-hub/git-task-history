@@ -6,9 +6,9 @@
 
 Share local Git history across coding agents. Any agent that can read instructions and run Python and Git in the same checkout can record, trace, undo and extract tasks, even before you commit.
 
-> “Undo just the DSH retry change in `login.py`. Keep my button label and ZCode’s timeout. Show me the diff first.”
+> “In `login.py`, undo only Claude Code’s change to the retry limit. Keep my button label and Codex’s timeout. Show me the diff first.”
 
-![The preview reverses the DSH change from 3 retries to 1. The Sign in label and the 10-second timeout stay in place.](assets/undo-by-task.gif)
+![Undoing Claude Code’s edit restores the retry limit from 3 to 1. My Sign in label and Codex’s 10-second timeout stay in place.](assets/undo-by-task.gif)
 
 *This 15-second animation illustrates real Git operations tested on three platforms with simulated agent events. See the [terminal walkthrough](assets/selective-undo.gif) for the command-line version.*
 

@@ -6,9 +6,9 @@
 
 Git Task History 让不同 AI 编程工具共用一份本地 Git 历史。只要 AI 能读项目说明、在同一工作树里运行 Python 和 Git，就能按任务记录、追溯、撤销和提取改动。代码还没提交也能用。
 
-> 「只撤销 DSH 在 `login.py` 里改的重试次数。保留我写的按钮文案和 ZCode 调整的超时时间。先给我看差异。」
+> 「只撤销 Claude Code 对 `login.py` 里重试次数的修改。保留我写的按钮文案和 Codex 调整的超时时间。先给我看差异。」
 
-![预览并撤销 DSH 修改。重试次数从 3 恢复到 1，按钮仍显示 Sign in，超时仍为 10。](assets/undo-by-task.gif)
+![撤销 Claude Code 的改动后，重试次数从 3 恢复到 1，按钮仍显示 Sign in，Codex 设置的 10 秒超时也保留了下来。](assets/undo-by-task.gif)
 
 *15 秒演示根据三平台上的真实 Git 操作绘制，工具事件由测试程序模拟。还可以看[终端演示](assets/selective-undo.gif)，了解如何用命令行撤销任务。*
 
